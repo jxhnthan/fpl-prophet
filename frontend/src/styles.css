@@ -566,39 +566,64 @@ tbody tr:last-child td {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
   padding: 0 6px 20px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-3);
-}
-
-.pitch-formation {
-  color: var(--text);
-  font-weight: 600;
 }
 
 .pitch-total {
   display: inline-flex;
-  gap: 14px;
+  gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
-.pitch-total .xp {
+.pitch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 11px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--text);
+  box-shadow: 0 1px 1px rgba(16, 24, 40, 0.03);
+}
+
+.pitch-pill strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pitch-pill-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 
-.pitch-total .pts {
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-weight: 600;
+.pitch-pill.formation-pill {
+  background: var(--subtle-bg);
 }
 
-.pitch-total .pts.good {
+.pitch-pill.actual {
+  border-color: transparent;
+  color: #fff;
+  background: var(--text);
+}
+
+.pitch-pill.actual .pitch-pill-label {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.pitch-pill.actual.good {
   background: var(--good);
 }
 
-.pitch-total .pts.bad {
+.pitch-pill.actual.bad {
   background: var(--bad);
 }
 
@@ -739,20 +764,36 @@ tbody tr:last-child td {
 .chip-stats {
   display: flex;
   justify-content: center;
+  align-items: center;
   gap: 6px;
-  margin-top: 7px;
-  font-size: 11.5px;
+  margin-top: 8px;
+  font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chip-stats .stat-label {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-right: 3px;
+  opacity: 0.7;
 }
 
 .chip-stats .xp {
-  color: var(--text-3);
+  color: var(--text-2);
+  background: #f2f2f0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 1.5;
 }
 
 .chip-stats .pts {
-  border-radius: 4px;
-  padding: 0 5px;
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 1.5;
 }
 
 .chip-stats .pts.good {
@@ -965,6 +1006,14 @@ tbody tr:last-child td {
   color: var(--risk-accent-text);
 }
 
+.risk-stat-unit {
+  margin-left: 3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--text-3);
+}
+
 .risk-meter {
   height: 4px;
   margin: 14px 0;
@@ -995,6 +1044,12 @@ tbody tr:last-child td {
   color: var(--text-2);
   font-size: 12.5px;
   line-height: 1.65;
+}
+
+.risk-box-note strong {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .risk-picks {

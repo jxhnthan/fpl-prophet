@@ -141,7 +141,7 @@ export default function App() {
     <>
       <header className="topbar">
         <div>
-          <h1>Fantasy Premier League ML Predictions</h1>
+          <h1>FPL Prophet</h1>
           <p className="subtitle">
             {summary
               ? `Next deadline: GW${summary.next_gameweek} \\ ${deadline} \\ ${

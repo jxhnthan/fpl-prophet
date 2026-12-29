@@ -50,10 +50,12 @@ export default function PlayerChip({
       </div>
       <div className="chip-stats">
         <span className="xp" title="Projected points">
+          <span className="stat-label">xPts</span>
           {expected.toFixed(1)}
         </span>
         {showActual && (
           <span className={`pts ${tone}`} title="Actual points">
+            <span className="stat-label">Pts</span>
             {actual}
           </span>
         )}

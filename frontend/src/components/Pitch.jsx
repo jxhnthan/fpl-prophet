@@ -42,12 +42,24 @@ export default function Pitch({
       <div className="pitch">
         <PitchMarkings />
         <div className="pitch-head">
-          <span className="pitch-formation">{formation}</span>
+          <span className="pitch-pill formation-pill" title="Formation">
+            <span className="pitch-pill-label">Formation</span>
+            <strong>{formation}</strong>
+          </span>
           <span className="pitch-total">
-            <span className="xp">{detail.predicted_points.toFixed(1)} projected</span>
+            <span className="pitch-pill" title="Projected points">
+              <span className="pitch-pill-label">Projected</span>
+              <strong>{detail.predicted_points.toFixed(1)}</strong>
+            </span>
             {showActual && (
-              <span className={`pts ${detail.actual_points >= detail.predicted_points ? "good" : "bad"}`}>
-                {detail.actual_points} actual
+              <span
+                className={`pitch-pill actual ${
+                  detail.actual_points >= detail.predicted_points ? "good" : "bad"
+                }`}
+                title="Actual points"
+              >
+                <span className="pitch-pill-label">Actual</span>
+                <strong>{detail.actual_points}</strong>
               </span>
             )}
           </span>
