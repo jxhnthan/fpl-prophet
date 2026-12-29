@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fpl"
+version = "0.1.0"
+description = "Fantasy Premier League squad optimisation and prediction tracking"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "requests>=2.31",
+    "scipy>=1.11",
+]
+
+[project.scripts]
+fpl = "fpl.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fpl*"]
+
+[tool.setuptools.package-data]
+fpl = ["web/*.html", "web/assets/*"]

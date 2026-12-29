@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: fpl-predictions
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m fpl ui --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: FPL_DATA_DIR
+        value: data
+      - key: FPL_REFRESH_INTERVAL
+        value: "21600"
+      - key: FPL_RISK
+        value: "0.5"
+    # Free instances use an ephemeral disk, so data/fpl.sqlite resets on redeploy.
+    # Attach a Render disk and point FPL_DATA_DIR at its mount path to persist history.
