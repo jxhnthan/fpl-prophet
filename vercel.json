@@ -3,5 +3,11 @@
   "framework": "vite",
   "installCommand": "cd frontend && npm install",
   "buildCommand": "cd frontend && npm run build",
-  "outputDirectory": "fpl/web"
+  "outputDirectory": "fpl/web",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://fpl-prophet.onrender.com/api/:path*"
+    }
+  ]
 }
