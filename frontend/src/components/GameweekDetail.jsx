@@ -58,7 +58,7 @@ function BestXITable({ players, points, delta, pctValue }) {
       <div className="best-xi-head">
         <h3>Best possible XI (hindsight)</h3>
         <span className="muted">
-          {points.toFixed(0)} pts · model {signed(delta, 1)} ({percent(pctValue)})
+          {points.toFixed(0)} pts \ model {signed(delta, 1)} ({percent(pctValue)})
         </span>
       </div>
       <div className="best-xi-list">
@@ -81,55 +81,82 @@ function BestXITable({ players, points, delta, pctValue }) {
 
 function RiskBox({ detail, punts }) {
   const risk = Number(detail.risk || 0);
-  if (risk <= 0) {
-    return (
-      <div className="risk-box neutral">
-        <div className="risk-box-head">
-          <strong>Risk appetite 0%</strong>
-          <span className="muted">pure expected points</span>
+  const pct = Math.round(risk * 100);
+  const expected = detail.predicted_points.toFixed(1);
+  const adjusted = detail.objective_points.toFixed(1);
+
+  return (
+    <aside className={`risk-box ${risk <= 0 ? "neutral" : ""}`} aria-label="Risk appetite">
+      <div className="risk-box-head">
+        <div className="risk-box-title">
+          <span className="risk-box-eyebrow">Risk appetite</span>
+          <div className="risk-box-value-row">
+            <strong className="risk-box-value">{pct}%</strong>
+            <span className="risk-box-caption">
+              {risk <= 0
+                ? "pure expected points"
+                : `${punts.length} punt pick${punts.length === 1 ? "" : "s"}`}
+            </span>
+          </div>
         </div>
+        <div className="risk-box-stats">
+          <div className="risk-stat">
+            <span className="risk-stat-label">Expected</span>
+            <span className="risk-stat-value">{expected}</span>
+          </div>
+          {risk > 0 && (
+            <div className="risk-stat">
+              <span className="risk-stat-label">Risk-adjusted</span>
+              <span className="risk-stat-value accent">{adjusted}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="risk-meter" aria-hidden="true">
+        <span className="risk-meter-fill" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+      </div>
+
+      {risk <= 0 ? (
         <p className="risk-box-note">
           The squad maximises projected points without chasing historical ceilings.
         </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="risk-box">
-      <div className="risk-box-head">
-        <strong>
-          Risk appetite {Math.round(risk * 100)}% · {punts.length} punt pick
-          {punts.length === 1 ? "" : "s"}
-        </strong>
-        <span className="muted">
-          {detail.predicted_points.toFixed(1)} expected · {detail.objective_points.toFixed(1)}{" "}
-          risk-adjusted
-        </span>
-      </div>
-      <p className="risk-box-note">
-        Each player is scored as expected points plus {Math.round(risk * 100)}% of the gap to their
-        historical ceiling (90th percentile gameweek score). Highlighted picks have the biggest
-        upside, often at a small expected-points cost. The captain stays on the highest
-        expected-points starter.
-      </p>
-      {punts.length > 0 && (
-        <div className="risk-picks">
-          {punts.map((p) => (
-            <div className="risk-pick-row" key={p.id}>
-              <span className="pos">{p.position}</span>
-              <strong>{p.name}</strong>
-              <span className="muted">{p.team}</span>
-              <span className="risk-metric">xPts {Number(p.expected_points).toFixed(1)}</span>
-              <span className="risk-metric">ceiling {Number(p.ceiling).toFixed(0)}</span>
-              <span className="risk-metric strong">
-                +{Number(p.risk_uplift).toFixed(1)} risk score
-              </span>
+      ) : (
+        <>
+          <p className="risk-box-note">
+            Each player is scored as expected points plus {pct}% of the gap to their historical
+            ceiling (90th percentile gameweek score). Highlighted picks have the biggest upside,
+            often at a small expected-points cost. The captain stays on the highest
+            expected-points starter.
+          </p>
+          {punts.length > 0 && (
+            <div className="risk-picks">
+              <div className="risk-pick-row risk-pick-head">
+                <span />
+                <span>Punt pick</span>
+                <span className="risk-metric">xPts</span>
+                <span className="risk-metric">Ceiling</span>
+                <span className="risk-metric">Uplift</span>
+              </div>
+              {punts.map((p) => (
+                <div className="risk-pick-row" key={p.id}>
+                  <span className="pos">{p.position}</span>
+                  <span className="risk-pick-player">
+                    <strong>{p.name}</strong>
+                    <span className="risk-pick-team">{p.team}</span>
+                  </span>
+                  <span className="risk-metric">{Number(p.expected_points).toFixed(1)}</span>
+                  <span className="risk-metric">{Number(p.ceiling).toFixed(0)}</span>
+                  <span className="risk-metric strong">
+                    +{Number(p.risk_uplift).toFixed(1)}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
-    </div>
+    </aside>
   );
 }
 
@@ -179,7 +206,7 @@ export default function GameweekDetail({ detail, onClose }) {
       <div className="panel-head">
         <div>
           <h2>
-            GW{detail.gameweek} · {detail.formation} · {money(detail.cost)}
+            GW{detail.gameweek} \ {detail.formation} \ {money(detail.cost)}
           </h2>
           <p className="muted">Snapshot taken {new Date(detail.created_at).toLocaleString()}</p>
         </div>

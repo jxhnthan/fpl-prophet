@@ -10,6 +10,10 @@
   --good-soft: #edf6f1;
   --bad: #c0392b;
   --bad-soft: #fbeeed;
+  --risk-bg: #fbf9f5;
+  --risk-border: #ece2d9;
+  --risk-accent: #c96442;
+  --risk-accent-text: #a94e2e;
   --radius: 8px;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
@@ -232,21 +236,41 @@ main {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 8px 22px;
   font-size: 12px;
   color: var(--text-3);
-  margin-bottom: 4px;
+  margin-bottom: 12px;
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+
+.legend-item:hover {
+  color: var(--text-2);
+}
+
+.legend-item.is-hidden {
+  opacity: 0.38;
+}
+
+.legend-item.is-hidden .legend-swatch {
+  border-top-style: dotted;
 }
 
 .legend-item strong {
   color: var(--text);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .legend-swatch {
@@ -275,7 +299,7 @@ main {
 
 .chart-tooltip {
   position: absolute;
-  top: 4px;
+  top: 8px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -284,7 +308,8 @@ main {
   color: var(--text);
   box-shadow: 0 4px 14px rgba(16, 24, 40, 0.1);
   pointer-events: none;
-  min-width: 200px;
+  width: max-content;
+  max-width: 280px;
   z-index: 5;
 }
 
@@ -856,11 +881,11 @@ tbody tr:last-child td {
 
 /* Risk appetite */
 .risk-box {
-  border: 1px solid #d9c8ef;
-  background: #fbf8ff;
-  border-radius: var(--radius);
-  padding: 14px 16px;
-  margin-bottom: 16px;
+  border: 1px solid var(--risk-border);
+  background: var(--risk-bg);
+  border-radius: 10px;
+  padding: 18px 20px 16px;
+  margin-bottom: 18px;
 }
 
 .risk-box.neutral {
@@ -871,49 +896,178 @@ tbody tr:last-child td {
 .risk-box-head {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 16px 24px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
-  font-size: 13px;
 }
 
-.risk-box-note {
-  margin: 0 0 10px;
-  color: var(--text-3);
-  font-size: 12.5px;
-  line-height: 1.55;
-}
-
-.risk-picks {
+.risk-box-title {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
-.risk-pick-row {
+.risk-box-eyebrow,
+.risk-stat-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.risk-box-value-row {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 13px;
 }
 
-.risk-metric {
-  color: var(--text-3);
-  font-size: 12px;
+.risk-box-value {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
+.risk-box.neutral .risk-box-value {
+  color: var(--text-2);
+}
+
+.risk-box-caption {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.risk-box-stats {
+  display: flex;
+  gap: 24px;
+}
+
+.risk-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+}
+
+.risk-stat-value {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.risk-stat-value.accent {
+  color: var(--risk-accent-text);
+}
+
+.risk-meter {
+  height: 4px;
+  margin: 14px 0;
+  border-radius: 999px;
+  background: #eee8e1;
+  overflow: hidden;
+}
+
+.risk-box.neutral .risk-meter {
+  background: #e9e9e7;
+}
+
+.risk-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--risk-accent);
+  transition: width 0.2s ease;
+}
+
+.risk-box.neutral .risk-meter-fill {
+  background: var(--border-strong);
+}
+
+.risk-box-note {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.risk-picks {
+  margin-top: 14px;
+  border-top: 1px solid var(--risk-border);
+}
+
+.risk-pick-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 48px 62px 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+
+.risk-pick-row + .risk-pick-row {
+  border-top: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.risk-pick-row.risk-pick-head {
+  padding: 9px 0 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.risk-pick-head .risk-metric {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+
+.risk-pick-player {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.risk-pick-player strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.risk-pick-team {
+  flex: 0 0 auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.risk-metric {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 .risk-metric.strong {
-  color: #6d28d9;
+  color: var(--risk-accent-text);
   font-weight: 600;
 }
 
 .chip.risk-pick {
-  border-color: #7c3aed;
-  box-shadow: 0 0 0 1px #7c3aed;
-  background: #fbf8ff;
+  border-color: var(--risk-accent);
+  box-shadow: 0 0 0 1px var(--risk-accent);
+  background: var(--risk-bg);
 }
 
 .risk-tag {
@@ -921,7 +1075,7 @@ tbody tr:last-child td {
   top: -8px;
   left: 50%;
   transform: translateX(-50%);
-  background: #7c3aed;
+  background: var(--risk-accent);
   color: #fff;
   font-size: 8.5px;
   font-weight: 700;

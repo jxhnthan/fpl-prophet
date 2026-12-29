@@ -1,14 +1,14 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 
-const WIDTH = 960;
-const HEIGHT = 290;
-const PAD = { top: 20, right: 28, bottom: 38, left: 52 };
+const DEFAULT_WIDTH = 960;
+const HEIGHT = 320;
+const BASE_PAD = { top: 28, right: 32, bottom: 44, left: 52 };
 
 const SERIES = [
-  { key: "actual", label: "Model actual", color: "#111827", dash: null },
-  { key: "predicted", label: "Predicted", color: "#2563eb", dash: null },
-  { key: "average", label: "Average manager", color: "#9ca3af", dash: "5 5" },
-  { key: "best", label: "Best possible XI", color: "#0f7b4f", dash: null },
+  { key: "actual", label: "Model actual", short: "actual", color: "#111827", dash: null },
+  { key: "predicted", label: "Predicted", short: "predicted", color: "#2563eb", dash: null },
+  { key: "average", label: "Average manager", short: "avg", color: "#9ca3af", dash: "5 5" },
+  { key: "best", label: "Best possible XI", short: "best", color: "#0f7b4f", dash: null },
 ];
 
 function cumulative(values) {
@@ -25,9 +25,37 @@ function niceStep(raw) {
 }
 
 export default function CumulativeChart({ gameweeks }) {
-  const finished = gameweeks.filter((gw) => gw.finished);
+  const finished = useMemo(() => gameweeks.filter((gw) => gw.finished), [gameweeks]);
   const [hover, setHover] = useState(null);
+  const [hidden, setHidden] = useState(() => new Set());
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  const chartRef = useRef(null);
   const svgRef = useRef(null);
+
+  const hasChart = finished.length > 0;
+
+  useEffect(() => {
+    const el = chartRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect?.width;
+      if (next) setWidth(Math.max(320, Math.round(next)));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasChart]);
+
+  const toggleSeries = (key) => {
+    setHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else if (prev.size < SERIES.length - 1) {
+        next.add(key);
+      }
+      return next;
+    });
+  };
 
   const withCumulative = useMemo(
     () =>
@@ -52,26 +80,43 @@ export default function CumulativeChart({ gameweeks }) {
     );
   }
 
-  const plotW = WIDTH - PAD.left - PAD.right;
-  const plotH = HEIGHT - PAD.top - PAD.bottom;
-  const maxValue = Math.max(1, ...withCumulative.flatMap((s) => s.cumulative));
+  const visible = withCumulative.filter((s) => !hidden.has(s.key));
+  const active = visible.length > 0 ? visible : withCumulative;
+
+  const plotW = width - BASE_PAD.left - BASE_PAD.right;
+  const plotH = HEIGHT - BASE_PAD.top - BASE_PAD.bottom;
+  const maxValue = Math.max(1, ...active.flatMap((s) => s.cumulative));
   const step = niceStep(maxValue / 4);
   const maxY = Math.ceil(maxValue / step) * step;
+  const yMax = maxY * 1.06; // small headroom so the top series never touches the top gridline
   const tickValues = [];
   for (let v = 0; v <= maxY + 1e-9; v += step) tickValues.push(v);
 
+  const xInset = finished.length > 1 ? Math.min(28, plotW * 0.04) : 0;
   const xs = finished.map((_, index) =>
     finished.length === 1
-      ? PAD.left + plotW / 2
-      : PAD.left + (index * plotW) / (finished.length - 1)
+      ? BASE_PAD.left + plotW / 2
+      : BASE_PAD.left + xInset + (index * (plotW - xInset * 2)) / (finished.length - 1)
   );
-  const y = (value) => PAD.top + plotH - (value / maxY) * plotH;
+  const y = (value) => BASE_PAD.top + plotH - (value / yMax) * plotH;
+
+  // Thin out x-axis labels on narrow screens or long season runs so they never collide.
+  const maxLabels = Math.max(3, Math.floor(plotW / 64));
+  const labelEvery = Math.max(1, Math.ceil(finished.length / maxLabels));
+  const labelIndices = new Set();
+  for (let i = 0; i < finished.length; i += labelEvery) labelIndices.add(i);
+  const lastIndex = finished.length - 1;
+  if (!labelIndices.has(lastIndex)) {
+    const previous = lastIndex - (lastIndex % labelEvery);
+    if (lastIndex - previous < labelEvery) labelIndices.delete(previous);
+    labelIndices.add(lastIndex);
+  }
 
   const handleMove = (event) => {
     const svg = svgRef.current;
     if (!svg) return;
     const rect = svg.getBoundingClientRect();
-    const svgX = ((event.clientX - rect.left) / rect.width) * WIDTH;
+    const svgX = ((event.clientX - rect.left) / rect.width) * width;
     let best = 0;
     let bestDistance = Infinity;
     xs.forEach((px, index) => {
@@ -87,49 +132,81 @@ export default function CumulativeChart({ gameweeks }) {
   let hoverState = hover;
   if (hoverState !== null && hoverState >= finished.length) hoverState = null;
   const hoveredGw = hoverState !== null ? finished[hoverState] : null;
-  const hoverPct = hoverState !== null ? (xs[hoverState] / WIDTH) * 100 : 0;
+  const hoverX = hoverState !== null ? xs[hoverState] : null;
+  const bandWidth = finished.length > 1 ? xs[1] - xs[0] : 48;
+
+  const actualSeries = active.find((s) => s.key === "actual");
+  const areaPath =
+    actualSeries && actualSeries.cumulative.length > 1
+      ? `M ${xs[0]} ${y(actualSeries.cumulative[0])} ${actualSeries.cumulative
+          .map((value, index) => `L ${xs[index]} ${y(value)}`)
+          .join(" ")} L ${xs[xs.length - 1]} ${y(0)} L ${xs[0]} ${y(0)} Z`
+      : null;
+
+  const tooltipShift =
+    hoverX === null
+      ? "translateX(-50%)"
+      : hoverX < 240
+        ? "translateX(0)"
+        : hoverX > width - 240
+          ? "translateX(-100%)"
+          : "translateX(-50%)";
 
   return (
-    <div>
+    <div ref={chartRef}>
       <div className="legend">
-        {withCumulative.map((s) => (
-          <span key={s.key} className="legend-item">
-            <i
-              className={`legend-swatch ${s.dash ? "dashed" : ""}`}
-              style={{ borderColor: s.color }}
-            />
-            {s.label}
-            <strong>{s.cumulative[s.cumulative.length - 1].toFixed(0)}</strong>
-          </span>
-        ))}
+        {withCumulative.map((s) => {
+          const isHidden = hidden.has(s.key);
+          return (
+            <button
+              key={s.key}
+              type="button"
+              className={`legend-item ${isHidden ? "is-hidden" : ""}`}
+              onClick={() => toggleSeries(s.key)}
+              aria-pressed={!isHidden}
+              title={isHidden ? `Show ${s.label}` : `Hide ${s.label}`}
+            >
+              <i
+                className={`legend-swatch ${s.dash ? "dashed" : ""}`}
+                style={{ borderColor: s.color }}
+              />
+              {s.label}
+              <strong>{s.cumulative[s.cumulative.length - 1].toFixed(0)}</strong>
+            </button>
+          );
+        })}
       </div>
 
-      <div
-        className="chart"
-        onMouseLeave={() => setHover(null)}
-      >
+      <div className="chart" onMouseLeave={() => setHover(null)}>
         <svg
           ref={svgRef}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          viewBox={`0 0 ${width} ${HEIGHT}`}
           role="img"
           aria-label="Cumulative points chart"
           onMouseMove={handleMove}
         >
+          <defs>
+            <linearGradient id="cumulative-area" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#111827" stopOpacity="0.10" />
+              <stop offset="100%" stopColor="#111827" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
           {tickValues.map((value) => (
             <g key={value}>
               <line
-                x1={PAD.left}
-                x2={WIDTH - PAD.right}
+                x1={BASE_PAD.left}
+                x2={width - BASE_PAD.right}
                 y1={y(value)}
                 y2={y(value)}
-                stroke="#ececeb"
+                stroke="#f0f0ee"
                 strokeWidth="1"
               />
               <text
-                x={PAD.left - 10}
+                x={BASE_PAD.left - 12}
                 y={y(value) + 4}
                 textAnchor="end"
-                fontSize="11.5"
+                fontSize="12"
                 fill="#8a8a8a"
               >
                 {value}
@@ -138,41 +215,54 @@ export default function CumulativeChart({ gameweeks }) {
           ))}
 
           <line
-            x1={PAD.left}
-            x2={WIDTH - PAD.right}
-            y1={PAD.top + plotH}
-            y2={PAD.top + plotH}
+            x1={BASE_PAD.left}
+            x2={width - BASE_PAD.right}
+            y1={BASE_PAD.top + plotH}
+            y2={BASE_PAD.top + plotH}
             stroke="#d9d9d6"
             strokeWidth="1"
           />
 
-          {finished.map((gw, index) => (
-            <text
-              key={gw.gameweek}
-              x={xs[index]}
-              y={HEIGHT - 10}
-              textAnchor="middle"
-              fontSize="11.5"
-              fill={hoverState === index ? "#1f1f1f" : "#8a8a8a"}
-              fontWeight={hoverState === index ? 600 : 400}
-            >
-              GW{gw.gameweek}
-            </text>
-          ))}
-
-          {hoverState !== null && (
-            <line
-              x1={xs[hoverState]}
-              x2={xs[hoverState]}
-              y1={PAD.top}
-              y2={PAD.top + plotH}
-              stroke="#bdbdb9"
-              strokeWidth="1"
-              strokeDasharray="3 3"
-            />
+          {finished.map((gw, index) =>
+            labelIndices.has(index) ? (
+              <text
+                key={gw.gameweek}
+                x={xs[index]}
+                y={HEIGHT - 14}
+                textAnchor="middle"
+                fontSize="12"
+                fill={hoverState === index ? "#1f1f1f" : "#8a8a8a"}
+                fontWeight={hoverState === index ? 600 : 400}
+              >
+                GW{gw.gameweek}
+              </text>
+            ) : null
           )}
 
-          {withCumulative.map((s) => (
+          {hoverState !== null && (
+            <>
+              <rect
+                x={xs[hoverState] - bandWidth / 2}
+                y={BASE_PAD.top}
+                width={bandWidth}
+                height={plotH}
+                fill="rgba(17, 24, 39, 0.04)"
+              />
+              <line
+                x1={xs[hoverState]}
+                x2={xs[hoverState]}
+                y1={BASE_PAD.top}
+                y2={BASE_PAD.top + plotH}
+                stroke="#c9c9c5"
+                strokeWidth="1"
+                strokeDasharray="3 3"
+              />
+            </>
+          )}
+
+          {areaPath && <path d={areaPath} fill="url(#cumulative-area)" />}
+
+          {active.map((s) => (
             <g key={s.key}>
               {s.cumulative.length > 1 && (
                 <polyline
@@ -208,18 +298,10 @@ export default function CumulativeChart({ gameweeks }) {
         {hoveredGw && (
           <div
             className="chart-tooltip"
-            style={{
-              left: `${hoverPct}%`,
-              transform:
-                hoverPct < 18
-                  ? "translateX(0)"
-                  : hoverPct > 82
-                    ? "translateX(-100%)"
-                    : "translateX(-50%)",
-            }}
+            style={{ left: `${(hoverX / width) * 100}%`, transform: tooltipShift }}
           >
             <div className="chart-tooltip-title">Gameweek {hoveredGw.gameweek}</div>
-            {withCumulative.map((s) => (
+            {active.map((s) => (
               <div className="chart-tooltip-row" key={s.key}>
                 <i className="legend-swatch" style={{ borderColor: s.color }} />
                 <span>{s.label}</span>
@@ -227,8 +309,8 @@ export default function CumulativeChart({ gameweeks }) {
               </div>
             ))}
             <div className="chart-tooltip-foot">
-              Cumulative · GW points: actual {hoveredGw.actual_points} · predicted{" "}
-              {hoveredGw.predicted_points.toFixed(1)} · avg {hoveredGw.average_score} · best{" "}
+              This GW: actual {hoveredGw.actual_points} \ predicted{" "}
+              {hoveredGw.predicted_points.toFixed(1)} \ avg {hoveredGw.average_score} \ best{" "}
               {hoveredGw.best_xi_points !== null ? hoveredGw.best_xi_points.toFixed(0) : "—"}
             </div>
           </div>

@@ -46,7 +46,7 @@ export default function PlayerChip({
         {player.name}
       </div>
       <div className="chip-meta">
-        {player.team} · {player.opponent}
+        {player.team} \ {player.opponent}
       </div>
       <div className="chip-stats">
         <span className="xp" title="Projected points">

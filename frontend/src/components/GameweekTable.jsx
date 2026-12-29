@@ -48,7 +48,7 @@ export default function GameweekTable({ gameweeks, selected, onSelect, nextGamew
                   <td>
                     <strong>GW{gw.gameweek}</strong> <span className="muted">{status}</span>
                     {gw.risk > 0 && (
-                      <span className="muted"> · risk {Math.round(gw.risk * 100)}%</span>
+                      <span className="muted"> \ risk {Math.round(gw.risk * 100)}%</span>
                     )}
                     {gw.retrospective && (
                       <span

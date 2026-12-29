@@ -144,7 +144,7 @@ export default function App() {
           <h1>Fantasy Premier League ML Predictions</h1>
           <p className="subtitle">
             {summary
-              ? `Next deadline: GW${summary.next_gameweek} · ${deadline} · ${
+              ? `Next deadline: GW${summary.next_gameweek} \\ ${deadline} \\ ${
                   hasLiveGameweek
                     ? "live updates every 5 min"
                     : "auto-updates every 6h"
