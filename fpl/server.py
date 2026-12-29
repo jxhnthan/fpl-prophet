@@ -27,9 +27,9 @@ from .tracking import (
     GameweekEvaluation,
     SnapshotStore,
     evaluate_all,
+    optimise_snapshot,
     parse_time,
     percentage_change,
-    take_snapshot,
 )
 
 WEB_DIR = Path(__file__).parent / "web"
@@ -94,25 +94,51 @@ class DashboardState:
             self._context_cache = None
             self._projections_cache.clear()
 
-    def _ensure_next_snapshot(self, bootstrap: Bootstrap) -> dict[str, Any] | None:
-        """Record the optimised squad for the upcoming gameweek if missing, or
-        re-optimise it before the deadline when the risk appetite changed."""
+    def _snapshot_block_reason(
+        self, bootstrap: Bootstrap, *, now: datetime | None = None
+    ) -> str | None:
+        """Why the upcoming gameweek's squad should not be (re)recorded right now."""
+        in_progress = bootstrap.in_progress_gameweek
+        if in_progress is not None:
+            return f"GW{in_progress.id} is still in progress"
         next_gw = bootstrap.next_gameweek
+        if next_gw.finished:
+            return f"GW{next_gw.id} has already finished"
         deadline = parse_time(next_gw.deadline_time)
-        before_deadline = deadline is None or datetime.now(timezone.utc) <= deadline
-        if not before_deadline:
-            # Never record a snapshot after the deadline: it would contain hindsight.
+        current = now or datetime.now(timezone.utc)
+        if deadline is not None and current > deadline:
+            return f"GW{next_gw.id} deadline has passed"
+        return None
+
+    def _ensure_next_snapshot(
+        self, bootstrap: Bootstrap, *, update: bool = False
+    ) -> dict[str, Any] | None:
+        """Record the optimised squad for the upcoming gameweek.
+
+        The next gameweek's squad is only launched once the current gameweek
+        is over, and never after the target deadline (which would contain
+        hindsight). With ``update=True`` an existing pre-deadline snapshot is
+        refreshed so it always matches the latest projected squad; unchanged
+        squads are not rewritten.
+        """
+        if self._snapshot_block_reason(bootstrap) is not None:
             return None
 
+        next_gw = bootstrap.next_gameweek
         existing = self.store.get(next_gw.id)
-        if existing is not None:
+        if existing is not None and not update:
             stored_risk = float(existing.get("risk", 0.0))
             if abs(stored_risk - self.risk) < 1e-9:
                 return None
 
-        payload = take_snapshot(
-            self.store, self.client, gameweek=next_gw.id, risk=self.risk
+        event, payload = optimise_snapshot(
+            self.client, gameweek=next_gw.id, risk=self.risk
         )
+        if existing is not None:
+            stored = {key: value for key, value in existing.items() if key != "created_at"}
+            if stored == payload:
+                return None
+        self.store.save(event, payload)
         log(
             f"saved snapshot GW{payload['gameweek']} · {payload['formation']} · "
             f"£{payload['cost'] / 10:.1f}m · risk {payload['risk']:.2f} · "
@@ -132,15 +158,22 @@ class DashboardState:
 
         with self._refresh_lock:
             bootstrap = self.client.bootstrap()
+            in_progress = bootstrap.in_progress_gameweek
+            if in_progress is not None:
+                raise ValueError(
+                    f"GW{in_progress.id} is still in progress; the next gameweek's "
+                    "squad is launched once it finishes"
+                )
             next_gw = bootstrap.next_gameweek
             deadline = parse_time(next_gw.deadline_time)
             if deadline is not None and datetime.now(timezone.utc) > deadline:
                 raise ValueError(
                     f"GW{next_gw.id} deadline has passed; risk is locked for this gameweek"
                 )
-            payload = take_snapshot(
-                self.store, self.client, gameweek=next_gw.id, risk=value
+            event, payload = optimise_snapshot(
+                self.client, gameweek=next_gw.id, risk=value
             )
+            self.store.save(event, payload)
             with self._lock:
                 self.risk = value
                 self._context_cache = None
@@ -210,7 +243,7 @@ class DashboardState:
                     self.client.event_live_stats(current.id, refresh=True)
                 except Exception as exc:  # noqa: BLE001
                     log(f"live refresh failed: {exc}")
-            payload = self._ensure_next_snapshot(bootstrap)
+            payload = self._ensure_next_snapshot(bootstrap, update=True)
             self._invalidate()
             if current is not None and not current.finished:
                 poll_seconds = LIVE_REFRESH_INTERVAL

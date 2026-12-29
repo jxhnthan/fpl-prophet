@@ -169,6 +169,7 @@ class Fixture:
     finished: bool
     team_h_score: int | None = None
     team_a_score: int | None = None
+    started: bool = False
 
     @classmethod
     def from_api(cls, raw: dict[str, Any]) -> Fixture:
@@ -183,6 +184,7 @@ class Fixture:
             finished=bool(raw.get("finished")),
             team_h_score=_optional_int(raw.get("team_h_score")),
             team_a_score=_optional_int(raw.get("team_a_score")),
+            started=bool(raw.get("started")),
         )
 
 
@@ -257,6 +259,24 @@ class Bootstrap:
             if not gw.finished:
                 return gw
         return self.gameweeks[-1]
+
+    @property
+    def in_progress_gameweek(self) -> Gameweek | None:
+        """The gameweek currently being played, if any.
+
+        FPL sets ``is_current`` on the gameweek as soon as its deadline passes
+        and clears it once the next gameweek begins, so a live gameweek is
+        ``is_current`` and not yet ``finished``. As a fallback, any unfinished
+        gameweek before :attr:`next_gameweek` is treated as still in progress.
+        """
+        for gw in self.gameweeks:
+            if gw.is_current and not gw.finished:
+                return gw
+        next_gw = self.next_gameweek
+        for gw in self.gameweeks:
+            if gw.id < next_gw.id and not gw.finished:
+                return gw
+        return None
 
     def gameweek(self, gw_id: int) -> Gameweek:
         return next(gw for gw in self.gameweeks if gw.id == gw_id)

@@ -276,6 +276,11 @@ export default function ModelInfo() {
         </p>
         <Tex block>{RAW`\text{Actual} = \sum_{i \in XI_{final}} y_i + y_{captain^{eff}}`}</Tex>
         <p>
+          While a gameweek is live, a player whose club has not kicked off yet is labelled{" "}
+          <em>Yet to play</em> instead of showing 0 points, and is excluded from automatic
+          substitutions (and cannot lose the armband) until their fixture starts.
+        </p>
+        <p>
           Across every projected player (<Tex>{RAW`n = 691`}</Tex>) the dashboard reports:
         </p>
         <Tex block>{RAW`\mathrm{MAE} = \frac{1}{n}\sum_{i=1}^{n} |\hat y_i - y_i|, \qquad \mathrm{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n} (\hat y_i - y_i)^2}`}</Tex>
@@ -291,9 +296,12 @@ export default function ModelInfo() {
         <h3>9. Weekly tracking and auto-refresh</h3>
         <ul>
           <li>
-            The dashboard server automatically records the optimised squad for the next gameweek on
-            startup, on periodic checks and before serving a summary. Snapshots live in{" "}
-            <code>data/fpl.sqlite</code> (<code>FPL_DATA_DIR</code>).
+            The dashboard server automatically records the optimised squad for each gameweek as it
+            becomes the next one, keeping one snapshot per gameweek in <code>data/fpl.sqlite</code>{" "}
+            (<code>FPL_DATA_DIR</code>). The next gameweek&apos;s squad is only launched once the
+            current gameweek is over (never while it is still being played, and never after the
+            target deadline), and existing pre-deadline snapshots are refreshed as projections
+            change.
           </li>
           <li>
             Refresh cadence is adaptive: every 5 minutes while the current gameweek is being

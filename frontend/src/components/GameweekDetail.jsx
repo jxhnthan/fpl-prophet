@@ -40,8 +40,16 @@ function PlayerTable({ players }) {
               <td className="num">{Number(p.expected_points).toFixed(2)}</td>
               <td className="num">{Number(p.ceiling).toFixed(1)}</td>
               <td className="num">{p.minutes}'</td>
-              <td className={`num ${p.actual_points >= p.expected_points ? "good" : "bad"}`}>
-                {p.actual_points}
+              <td
+                className={`num ${
+                  p.yet_to_play
+                    ? "neutral"
+                    : p.actual_points >= p.expected_points
+                      ? "good"
+                      : "bad"
+                }`}
+              >
+                {p.yet_to_play ? <span className="yet-to-play-label">Yet to play</span> : p.actual_points}
               </td>
             </tr>
           ))}
@@ -202,6 +210,7 @@ export default function GameweekDetail({ detail, onClose }) {
           .slice(0, 3)
       : [];
   const riskIds = new Set(punts.map((p) => p.id));
+  const yetToPlayCount = detail.starting.filter((p) => p.yet_to_play).length;
 
   const notes = [];
   if (detail.retrospective) {
@@ -270,6 +279,9 @@ export default function GameweekDetail({ detail, onClose }) {
           <span className={`v ${hasResult ? deltaClass(detail.delta_predicted) : "neutral"}`}>
             {hasResult ? detail.actual_points : "—"}
           </span>
+          {yetToPlayCount > 0 && (
+            <span className="detail-note">{yetToPlayCount} yet to play</span>
+          )}
         </div>
         <div>
           <span className="k">vs Predicted</span>

@@ -9,7 +9,7 @@ from fpl.tracking import (
     formation_valid,
 )
 
-from factories import make_bootstrap, make_player_pool
+from factories import make_bootstrap, make_fixture, make_player_pool
 
 
 class FormationTests(unittest.TestCase):
@@ -199,6 +199,69 @@ class EvaluateSnapshotTests(unittest.TestCase):
         live = {player.id: {"total_points": 2, "minutes": 90} for player in self.players}
         evaluation = evaluate_snapshot(snapshot, live, self.bootstrap)
         self.assertTrue(evaluation.retrospective)
+
+    def test_yet_to_play_players_are_labelled_and_not_autosubbed(self) -> None:
+        captain = self.starting[4]  # team 2, fixture started
+        vice = self.starting[8]  # team 2, fixture started
+        snapshot = self._snapshot(captain, vice)
+        fixtures = [
+            make_fixture(1, 1, 1, 3, started=False),
+            make_fixture(2, 1, 2, 4, started=True),
+        ]
+        live = {
+            player.id: (
+                {"total_points": 2, "minutes": 90}
+                if player.team_id == 2
+                else {"total_points": 0, "minutes": 0}
+            )
+            for player in self.players
+        }
+
+        evaluation = evaluate_snapshot(snapshot, live, self.bootstrap, fixtures=fixtures)
+        # Team 1's fixture hasn't started: its players are pending and must not
+        # be substituted out, even though a team-2 bench defender has played.
+        self.assertEqual(evaluation.substitutions, [])
+        self.assertTrue(all(p.yet_to_play for p in evaluation.starting if p.team == "T1"))
+        self.assertTrue(all(not p.yet_to_play for p in evaluation.starting if p.team == "T2"))
+        self.assertEqual(evaluation.actual_points, 6)
+
+    def test_captain_yet_to_play_keeps_armband(self) -> None:
+        captain = self.starting[1]  # team 1, fixture not started
+        vice = self.starting[4]  # team 2, fixture started
+        snapshot = self._snapshot(captain, vice)
+        fixtures = [
+            make_fixture(1, 1, 1, 3, started=False),
+            make_fixture(2, 1, 2, 4, started=True),
+        ]
+        live = {
+            player.id: (
+                {"total_points": 2, "minutes": 90}
+                if player.team_id == 2
+                else {"total_points": 0, "minutes": 0}
+            )
+            for player in self.players
+        }
+
+        evaluation = evaluate_snapshot(snapshot, live, self.bootstrap, fixtures=fixtures)
+        self.assertEqual(evaluation.effective_captain_id, captain.id)
+        self.assertTrue(evaluation.starting[1].yet_to_play)
+        # Only the two team-2 starters have scored (2 + 2); the pending captain adds 0.
+        self.assertEqual(evaluation.actual_points, 4)
+
+    def test_no_yet_to_play_once_fixture_has_started(self) -> None:
+        captain = self.starting[4]
+        vice = self.starting[8]
+        snapshot = self._snapshot(captain, vice)
+        fixtures = [
+            make_fixture(1, 1, 1, 3, started=True),
+            make_fixture(2, 1, 2, 4, started=True),
+        ]
+        live = {
+            player.id: {"total_points": 2, "minutes": 90} for player in self.players
+        }
+        evaluation = evaluate_snapshot(snapshot, live, self.bootstrap, fixtures=fixtures)
+        self.assertTrue(all(not p.yet_to_play for p in evaluation.starting))
+        self.assertTrue(all(not p.yet_to_play for p in evaluation.bench))
 
 
 class DiagnosticsTests(unittest.TestCase):

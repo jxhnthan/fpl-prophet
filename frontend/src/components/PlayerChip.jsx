@@ -14,6 +14,7 @@ export default function PlayerChip({
 }) {
   const expected = Number(player.expected_points);
   const actual = Number(player.actual_points);
+  const yetToPlay = Boolean(player.yet_to_play);
   const tone = !showActual
     ? "pending"
     : actual > expected
@@ -53,12 +54,17 @@ export default function PlayerChip({
           <span className="stat-label">xPts</span>
           {expected.toFixed(1)}
         </span>
-        {showActual && (
-          <span className={`pts ${tone}`} title="Actual points">
-            <span className="stat-label">Pts</span>
-            {actual}
-          </span>
-        )}
+        {showActual &&
+          (yetToPlay ? (
+            <span className="pts pending yet-to-play" title="Match has not been played yet">
+              Yet to play
+            </span>
+          ) : (
+            <span className={`pts ${tone}`} title="Actual points">
+              <span className="stat-label">Pts</span>
+              {actual}
+            </span>
+          ))}
       </div>
     </div>
   );

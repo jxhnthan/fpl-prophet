@@ -10,11 +10,11 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from .api import FPLClient
 from .model import DEFAULT_RISK, Projection, SquadChoice, best_xi, load_projections, optimise
-from .models import Bootstrap
+from .models import Bootstrap, Fixture
 
 DEFAULT_DATA_DIR = Path(os.environ.get("FPL_DATA_DIR", Path.cwd() / "data"))
 DEFAULT_DB_NAME = "fpl.sqlite"
@@ -175,11 +175,18 @@ def apply_autosubs(
     starting: Sequence[tuple[int, str]],
     bench: Sequence[tuple[int, str]],
     minutes: Mapping[int, int],
+    *,
+    pending: Collection[int] = (),
 ) -> tuple[list[int], list[tuple[int, int]]]:
-    """Return the final starting ids and (out, in) substitutions per FPL autosub rules."""
+    """Return the final starting ids and (out, in) substitutions per FPL autosub rules.
+
+    Players in ``pending`` have not played yet (their fixture hasn't started), so
+    they must not be treated as non-playing and substituted out mid-gameweek.
+    """
     starters = list(starting)
     bench_pool = list(bench)
     subs: list[tuple[int, int]] = []
+    pending_ids = set(pending)
 
     def replace_slot(index: int) -> None:
         out_id, position = starters[index]
@@ -197,7 +204,10 @@ def apply_autosubs(
             break
 
     for index in range(len(starters)):
-        if minutes.get(starters[index][0], 0) <= 0:
+        player_id = starters[index][0]
+        if player_id in pending_ids:
+            continue
+        if minutes.get(player_id, 0) <= 0:
             replace_slot(index)
 
     return [player_id for player_id, _ in starters], subs
@@ -218,6 +228,7 @@ class PlayerEvaluation:
     actual_points: int
     minutes: int
     in_final_xi: bool
+    yet_to_play: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -234,6 +245,7 @@ class PlayerEvaluation:
             "actual_points": self.actual_points,
             "minutes": self.minutes,
             "in_final_xi": self.in_final_xi,
+            "yet_to_play": self.yet_to_play,
         }
 
 
@@ -463,12 +475,33 @@ def parse_time(value: str | None) -> datetime | None:
         return None
 
 
+def _team_ids(bootstrap: Bootstrap) -> tuple[dict[int, int], dict[str, int]]:
+    by_code = {team.code: team.id for team in bootstrap.teams.values() if team.code}
+    by_name = {team.short_name: team.id for team in bootstrap.teams.values()}
+    return by_code, by_name
+
+
+def _started_teams(
+    fixtures: Sequence[Fixture] | None, gameweek: int
+) -> dict[int, bool]:
+    """Map each team with a fixture in the gameweek to whether any has kicked off."""
+    started: dict[int, bool] = {}
+    for fixture in fixtures or ():
+        if fixture.event != gameweek:
+            continue
+        has_started = fixture.started or fixture.finished
+        for team_id in (fixture.team_h, fixture.team_a):
+            started[team_id] = started.get(team_id, False) or has_started
+    return started
+
+
 def evaluate_snapshot(
     snapshot: Mapping[str, Any],
     live: Mapping[int, Mapping[str, Any]],
     bootstrap: Bootstrap,
     *,
     benchmark: GameweekBenchmark | None = None,
+    fixtures: Sequence[Fixture] | None = None,
 ) -> GameweekEvaluation:
     gameweek = int(snapshot["gameweek"])
     live_points = {pid: int(stats.get("total_points", 0)) for pid, stats in live.items()}
@@ -479,12 +512,33 @@ def evaluate_snapshot(
     starting_pairs = [(p["id"], p["position"]) for p in starting_raw]
     bench_pairs = [(p["id"], p["position"]) for p in bench_raw]
 
-    final_xi_ids, subs = apply_autosubs(starting_pairs, bench_pairs, minutes)
+    by_code, by_name = _team_ids(bootstrap)
+    started_teams = _started_teams(fixtures, gameweek)
+
+    def is_yet_to_play(raw: Mapping[str, Any]) -> bool:
+        if not live:
+            return False
+        team_id = by_code.get(int(raw.get("team_code", 0) or 0)) or by_name.get(raw.get("team"))
+        return (
+            team_id is not None
+            and team_id in started_teams
+            and not started_teams[team_id]
+        )
+
+    pending_ids = {
+        int(p["id"]) for p in [*starting_raw, *bench_raw] if is_yet_to_play(p)
+    }
+
+    final_xi_ids, subs = apply_autosubs(
+        starting_pairs, bench_pairs, minutes, pending=pending_ids
+    )
     final_set = set(final_xi_ids)
 
     captain_id = int(snapshot["captain_id"])
     vice_id = int(snapshot["vice_captain_id"])
-    captain_played = not live or minutes.get(captain_id, 0) > 0
+    captain_played = (
+        not live or minutes.get(captain_id, 0) > 0 or captain_id in pending_ids
+    )
     effective_captain = captain_id if captain_played else vice_id
 
     raw_xi_points = sum(live_points.get(pid, 0) for pid, _ in starting_pairs)
@@ -514,6 +568,7 @@ def evaluate_snapshot(
             actual_points=live_points.get(pid, 0),
             minutes=minutes.get(pid, 0),
             in_final_xi=pid in final_set,
+            yet_to_play=pid in pending_ids,
         )
 
     created = parse_time(snapshot.get("created_at"))
@@ -558,6 +613,8 @@ def evaluate_all(
     refresh: bool = False,
 ) -> list[GameweekEvaluation]:
     evaluations: list[GameweekEvaluation] = []
+    fixtures_fn = getattr(client, "fixtures", None)
+    fixtures = fixtures_fn() if callable(fixtures_fn) else []
     for snapshot in store.all():
         gameweek = int(snapshot["gameweek"])
         gw_info = next((gw for gw in bootstrap.gameweeks if gw.id == gameweek), None)
@@ -580,9 +637,30 @@ def evaluate_all(
                 if benchmark_cache is not None and gw_info.finished:
                     benchmark_cache[gameweek] = benchmark
         evaluations.append(
-            evaluate_snapshot(snapshot, live, bootstrap, benchmark=benchmark)
+            evaluate_snapshot(
+                snapshot, live, bootstrap, benchmark=benchmark, fixtures=fixtures
+            )
         )
     return evaluations
+
+
+def optimise_snapshot(
+    client: FPLClient,
+    *,
+    gameweek: int | None = None,
+    horizon: int = 1,
+    risk: float = DEFAULT_RISK,
+    refresh: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    """Optimise a squad for a gameweek and build its snapshot without saving it."""
+    bootstrap, event, projections = load_projections(
+        client, gameweek=gameweek, horizon=horizon, refresh=refresh
+    )
+    choice: SquadChoice = optimise(bootstrap, projections, risk=risk)
+    payload = build_snapshot(
+        bootstrap, projections, choice, gameweek=event, horizon=horizon
+    )
+    return event, payload
 
 
 def take_snapshot(
@@ -595,12 +673,8 @@ def take_snapshot(
     refresh: bool = False,
 ) -> dict[str, Any]:
     """Optimise a squad for a gameweek and persist it as a snapshot."""
-    bootstrap, event, projections = load_projections(
-        client, gameweek=gameweek, horizon=horizon, refresh=refresh
-    )
-    choice: SquadChoice = optimise(bootstrap, projections, risk=risk)
-    payload = build_snapshot(
-        bootstrap, projections, choice, gameweek=event, horizon=horizon
+    event, payload = optimise_snapshot(
+        client, gameweek=gameweek, horizon=horizon, risk=risk, refresh=refresh
     )
     store.save(event, payload)
     return payload

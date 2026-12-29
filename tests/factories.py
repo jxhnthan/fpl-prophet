@@ -143,6 +143,7 @@ def make_fixture(
     finished: bool = False,
     team_h_score: int | None = None,
     team_a_score: int | None = None,
+    started: bool = False,
 ) -> Fixture:
     return Fixture(
         id=fixture_id,
@@ -155,4 +156,5 @@ def make_fixture(
         finished=finished,
         team_h_score=team_h_score,
         team_a_score=team_a_score,
+        started=started,
     )

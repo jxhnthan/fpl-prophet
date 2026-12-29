@@ -4,8 +4,10 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
+from fpl.models import Gameweek
 from fpl.server import DashboardState
 from fpl.tracking import SnapshotStore, percentage_change, take_snapshot, track
 
@@ -250,6 +252,186 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(percentage_change(68, 80), -15.0)
         self.assertIsNone(percentage_change(68, 0))
         self.assertIsNone(percentage_change(68, None))
+
+
+class SnapshotLifecycleTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "fpl.sqlite"
+        self.teams, self.players = make_player_pool(num_teams=6)
+        self.base_bootstrap = make_bootstrap(self.teams, self.players)
+        self.fixtures = [
+            make_fixture(1, 1, 1, 2, finished=True, team_h_score=1, team_a_score=1),
+            make_fixture(2, 1, 3, 4, finished=True, team_h_score=0, team_a_score=2),
+            make_fixture(3, 2, 1, 3),
+            make_fixture(4, 2, 2, 4),
+            make_fixture(5, 3, 1, 2),
+            make_fixture(6, 3, 3, 4),
+            make_fixture(7, 4, 1, 3),
+            make_fixture(8, 4, 2, 4),
+        ]
+        self.live = {
+            1: {
+                player.id: {"total_points": 2, "minutes": 90, "starts": 1}
+                for player in self.players
+            }
+        }
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _gameweek(
+        self,
+        gw_id: int,
+        *,
+        finished: bool = False,
+        is_current: bool = False,
+        is_next: bool = False,
+        deadline: str = "2099-08-28T17:30:00Z",
+    ) -> Gameweek:
+        return Gameweek(
+            id=gw_id,
+            name=f"Gameweek {gw_id}",
+            deadline_time=deadline,
+            finished=finished,
+            data_checked=finished,
+            is_current=is_current,
+            is_next=is_next,
+            is_previous=False,
+            average_score=50 if finished else 0,
+        )
+
+    def _bootstrap(self, *, current_finished: bool):
+        gw1 = self.base_bootstrap.gameweeks[0]
+        gw2 = self._gameweek(
+            2,
+            finished=current_finished,
+            is_current=True,
+            deadline="2026-08-21T17:30:00Z",
+        )
+        gw3 = self._gameweek(3, is_next=True)
+        return replace(self.base_bootstrap, gameweeks=(gw1, gw2, gw3))
+
+    def test_in_progress_gameweek_detection(self) -> None:
+        self.assertEqual(self._bootstrap(current_finished=False).in_progress_gameweek.id, 2)
+        self.assertIsNone(self._bootstrap(current_finished=True).in_progress_gameweek)
+
+        # Fallback when FPL hasn't set is_current yet: an unfinished gameweek
+        # before the next one is still treated as in progress.
+        gw1 = self.base_bootstrap.gameweeks[0]
+        gw2 = self._gameweek(2, finished=False, is_current=False)
+        gw3 = self._gameweek(3, is_next=True)
+        bootstrap = replace(self.base_bootstrap, gameweeks=(gw1, gw2, gw3))
+        self.assertEqual(bootstrap.in_progress_gameweek.id, 2)
+
+    def test_next_gameweek_snapshot_waits_for_current_gameweek_to_finish(self) -> None:
+        client = FakeClient(
+            self._bootstrap(current_finished=False), self.fixtures, self.live
+        )
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client)
+            summary = state.summary()
+            self.assertEqual(summary["next_gameweek"], 3)
+            self.assertEqual(summary["gameweeks"], [])
+            self.assertIsNone(store.get(3))
+
+            result = state.auto_update()
+            self.assertFalse(result["snapshot_created"])
+            self.assertIsNone(store.get(3))
+
+            # Once GW2 is over, the GW3 squad is launched automatically.
+            client._bootstrap = self._bootstrap(current_finished=True)
+            result = state.auto_update()
+            self.assertTrue(result["snapshot_created"])
+            self.assertEqual(store.get(3)["gameweek"], 3)
+            self.assertEqual([s["gameweek"] for s in store.all()], [3])
+
+    def test_auto_update_refreshes_upcoming_snapshot_before_deadline(self) -> None:
+        bootstrap = self._bootstrap(current_finished=True)
+        client = FakeClient(bootstrap, self.fixtures, self.live)
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client)
+            state.summary()
+            first = store.get(3)
+            self.assertEqual([s["gameweek"] for s in store.all()], [3])
+
+            # Unchanged inputs: the stored snapshot is not rewritten.
+            result = state.auto_update()
+            self.assertFalse(result["snapshot_created"])
+            self.assertEqual(store.get(3)["created_at"], first["created_at"])
+
+            # Model inputs change before the deadline: the saved squad is refreshed.
+            boosted = tuple(
+                replace(player, expected_goals_per_90=5.0)
+                for player in bootstrap.players
+            )
+            client._bootstrap = replace(bootstrap, players=boosted)
+            result = state.auto_update()
+            self.assertTrue(result["snapshot_created"])
+            updated = store.get(3)
+            self.assertGreater(updated["expected_points"], first["expected_points"])
+            self.assertEqual([s["gameweek"] for s in store.all()], [3])
+
+    def test_set_risk_is_locked_while_current_gameweek_is_in_progress(self) -> None:
+        client = FakeClient(
+            self._bootstrap(current_finished=False), self.fixtures, self.live
+        )
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client, risk=0.5)
+            with self.assertRaises(ValueError):
+                state.set_risk(0.9)
+            self.assertEqual(state.risk, 0.5)
+            self.assertIsNone(store.get(3))
+
+            client._bootstrap = self._bootstrap(current_finished=True)
+            payload = state.set_risk(0.9)
+            self.assertEqual(state.risk, 0.9)
+            self.assertEqual(payload["gameweek"], 3)
+            self.assertEqual(store.get(3)["risk"], 0.9)
+
+    def test_snapshots_accumulate_for_each_gameweek(self) -> None:
+        gw1 = self.base_bootstrap.gameweeks[0]
+        gw2_live = self._gameweek(
+            2, is_current=True, deadline="2026-08-21T17:30:00Z"
+        )
+        gw3_next = self._gameweek(3, is_next=True)
+        client = FakeClient(
+            replace(self.base_bootstrap, gameweeks=(gw1, gw2_live, gw3_next)),
+            self.fixtures,
+            self.live,
+        )
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client)
+            state.summary()
+            self.assertEqual(store.all(), [])
+
+            gw2_done = self._gameweek(
+                2, finished=True, is_current=True, deadline="2026-08-21T17:30:00Z"
+            )
+            client._bootstrap = replace(
+                self.base_bootstrap, gameweeks=(gw1, gw2_done, gw3_next)
+            )
+            state.auto_update()
+            self.assertEqual([s["gameweek"] for s in store.all()], [3])
+
+            gw3_live = self._gameweek(
+                3, is_current=True, deadline="2026-08-28T17:30:00Z"
+            )
+            gw4_next = self._gameweek(4, is_next=True)
+            client._bootstrap = replace(
+                self.base_bootstrap, gameweeks=(gw1, gw2_done, gw3_live, gw4_next)
+            )
+            state.auto_update()
+            self.assertEqual([s["gameweek"] for s in store.all()], [3])
+
+            gw3_done = self._gameweek(
+                3, finished=True, is_current=True, deadline="2026-08-28T17:30:00Z"
+            )
+            client._bootstrap = replace(
+                self.base_bootstrap, gameweeks=(gw1, gw2_done, gw3_done, gw4_next)
+            )
+            state.auto_update()
+            self.assertEqual([s["gameweek"] for s in store.all()], [3, 4])
 
 
 if __name__ == "__main__":

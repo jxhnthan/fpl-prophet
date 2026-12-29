@@ -3,6 +3,8 @@ import { deltaClass, percent, signed } from "../format.js";
 
 export default function GameweekTable({ gameweeks, selected, onSelect, nextGameweek }) {
   const ordered = [...gameweeks].reverse();
+  const liveGameweek = gameweeks.find((gw) => gw.is_current && !gw.finished);
+  const nextHasSnapshot = gameweeks.some((gw) => gw.gameweek === nextGameweek);
 
   return (
     <section className="panel">
@@ -85,6 +87,11 @@ export default function GameweekTable({ gameweeks, selected, onSelect, nextGamew
           </tbody>
         </table>
       </div>
+      {liveGameweek && !nextHasSnapshot && (
+        <p className="table-note">
+          The GW{nextGameweek} squad launches once GW{liveGameweek.gameweek} is over.
+        </p>
+      )}
     </section>
   );
 }

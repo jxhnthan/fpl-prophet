@@ -17,6 +17,7 @@ from .tracking import (
     SnapshotStore,
     build_snapshot,
     evaluate_snapshot,
+    optimise_snapshot,
     take_snapshot,
     track,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "evaluate_snapshot",
     "load_projections",
     "optimise",
+    "optimise_snapshot",
     "project",
     "take_snapshot",
     "track",

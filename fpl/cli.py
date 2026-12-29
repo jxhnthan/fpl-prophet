@@ -161,6 +161,13 @@ def _cmd_players(args: argparse.Namespace) -> int:
 
 def _cmd_snapshot(args: argparse.Namespace) -> int:
     client = FPLClient()
+    if args.gw is None:
+        in_progress = client.bootstrap().in_progress_gameweek
+        if in_progress is not None:
+            raise ValueError(
+                f"GW{in_progress.id} is still in progress; the next gameweek's squad "
+                "is launched once it finishes (pass --gw to record a specific gameweek)"
+            )
     with SnapshotStore() as store:
         payload = take_snapshot(
             store,
