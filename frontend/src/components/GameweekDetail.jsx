@@ -129,12 +129,31 @@ function RiskBox({ detail, punts }) {
         </p>
       ) : (
         <>
-          <p className="risk-box-note">
-            Each player is scored as expected points plus <strong>{pct}%</strong> of the gap to
-            their historical ceiling (90th percentile gameweek score). Highlighted picks have the
-            biggest upside, often at a small expected-points cost. The captain stays on the
-            highest expected-points starter.
-          </p>
+          <div className="risk-explainer">
+            <div className="risk-formula">
+              <span className="risk-formula-label">Risk score</span>
+              <span className="risk-formula-op">=</span>
+              <span>Expected</span>
+              <span className="risk-formula-op">+</span>
+              <strong>{pct}%</strong>
+              <span className="risk-formula-op">×</span>
+              <span>(Ceiling − Expected)</span>
+            </div>
+            <dl className="risk-notes">
+              <div>
+                <dt>Ceiling</dt>
+                <dd>Each player's 90th percentile gameweek score.</dd>
+              </div>
+              <div>
+                <dt>Highlighted picks</dt>
+                <dd>The biggest upside, often at a small expected-points cost.</dd>
+              </div>
+              <div>
+                <dt>Captain</dt>
+                <dd>Stays on the highest expected-points starter.</dd>
+              </div>
+            </dl>
+          </div>
           {punts.length > 0 && (
             <div className="risk-picks">
               <div className="risk-pick-row risk-pick-head">

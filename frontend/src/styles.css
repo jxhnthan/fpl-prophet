@@ -1046,10 +1046,69 @@ tbody tr:last-child td {
   line-height: 1.65;
 }
 
-.risk-box-note strong {
+.risk-explainer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.risk-formula {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 4px 7px;
+  padding: 7px 12px;
+  border: 1px solid var(--risk-border);
+  border-radius: 8px;
+  background: var(--bg);
   color: var(--text);
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.risk-formula-label {
+  margin-right: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.risk-formula-op {
+  color: var(--text-3);
+}
+
+.risk-formula strong {
+  color: var(--risk-accent-text);
+  font-weight: 600;
+}
+
+.risk-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.risk-notes > div {
+  display: grid;
+  grid-template-columns: 122px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.risk-notes dt {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.risk-notes dd {
+  margin: 0;
+  color: var(--text-2);
 }
 
 .risk-picks {
@@ -1187,6 +1246,21 @@ tbody tr:last-child td {
 
   .panel {
     padding: 14px 12px;
+  }
+
+  .risk-notes > div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .risk-pick-row {
+    grid-template-columns: 30px minmax(0, 1fr) 32px 46px 40px;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .risk-pick-team {
+    display: none;
   }
 
   .pitch {
