@@ -53,8 +53,7 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        await loadSummary(false, true);
-        await loadPlayers();
+        await Promise.all([loadSummary(false, true), loadPlayers()]);
       } catch (error) {
         notify(error.message, true);
       }
@@ -122,9 +121,13 @@ export default function App() {
   const handleRefresh = async () => {
     setBusy(true);
     try {
+      // One refresh call repopulates the server cache; the detail and player
+      // requests below are served from it without another FPL round trip.
       await loadSummary(true, false);
-      await loadPlayers();
-      if (selectedGw !== null) setDetail(await fetchGameweek(selectedGw, true));
+      const detailPromise =
+        selectedGw !== null ? fetchGameweek(selectedGw) : Promise.resolve(null);
+      const [, detailData] = await Promise.all([loadPlayers(), detailPromise]);
+      if (detailData) setDetail(detailData);
       notify("Data refreshed");
     } catch (error) {
       notify(error.message, true);
@@ -170,6 +173,20 @@ export default function App() {
         </nav>
         {tab === "overview" && (
           <div className="actions">
+            {summary?.last_refreshed_at && (
+              <span
+                className="last-refreshed"
+                title={new Date(summary.last_refreshed_at).toLocaleString()}
+              >
+                Last refreshed{" "}
+                <time dateTime={summary.last_refreshed_at}>
+                  {new Date(summary.last_refreshed_at).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </span>
+            )}
             <button type="button" className="btn ghost" onClick={handleRefresh} disabled={busy}>
               {busy ? "Refreshing…" : "Refresh"}
             </button>

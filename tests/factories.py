@@ -116,7 +116,7 @@ def make_bootstrap(teams: list[Team], players: list[Player], rules: Rules | None
         Gameweek(
             id=2,
             name="Gameweek 2",
-            deadline_time="2026-08-21T17:30:00Z",
+            deadline_time="2099-08-21T17:30:00Z",
             finished=False,
             data_checked=False,
             is_current=False,

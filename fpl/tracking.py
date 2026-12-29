@@ -6,6 +6,7 @@ import json
 import math
 import os
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,13 +55,18 @@ class SnapshotStore:
             database = DEFAULT_DATA_DIR / DEFAULT_DB_NAME
         self.path = Path(database)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self.revision = 0
         self._connection = sqlite3.connect(self.path, check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA journal_mode=WAL")
+        self._connection.execute("PRAGMA busy_timeout=5000")
         self._connection.executescript(SCHEMA)
         self._connection.commit()
 
     def close(self) -> None:
-        self._connection.close()
+        with self._lock:
+            self._connection.close()
 
     def __enter__(self) -> SnapshotStore:
         return self
@@ -70,25 +76,30 @@ class SnapshotStore:
 
     def save(self, gameweek: int, payload: dict[str, Any]) -> None:
         created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        self._connection.execute(
-            "INSERT INTO snapshots (gameweek, created_at, payload) VALUES (?, ?, ?) "
-            "ON CONFLICT(gameweek) DO UPDATE SET created_at = excluded.created_at, payload = excluded.payload",
-            (gameweek, created_at, json.dumps(payload)),
-        )
-        self._connection.commit()
+        with self._lock:
+            self._connection.execute(
+                "INSERT INTO snapshots (gameweek, created_at, payload) VALUES (?, ?, ?) "
+                "ON CONFLICT(gameweek) DO UPDATE SET created_at = excluded.created_at, payload = excluded.payload",
+                (gameweek, created_at, json.dumps(payload)),
+            )
+            self._connection.commit()
+            self.revision += 1
 
     def get(self, gameweek: int) -> dict[str, Any] | None:
-        row = self._connection.execute(
-            "SELECT gameweek, created_at, payload FROM snapshots WHERE gameweek = ?", (gameweek,)
-        ).fetchone()
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT gameweek, created_at, payload FROM snapshots WHERE gameweek = ?",
+                (gameweek,),
+            ).fetchone()
         if row is None:
             return None
         return {"gameweek": row["gameweek"], "created_at": row["created_at"], **json.loads(row["payload"])}
 
     def all(self) -> list[dict[str, Any]]:
-        rows = self._connection.execute(
-            "SELECT gameweek, created_at, payload FROM snapshots ORDER BY gameweek"
-        ).fetchall()
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT gameweek, created_at, payload FROM snapshots ORDER BY gameweek"
+            ).fetchall()
         return [
             {"gameweek": row["gameweek"], "created_at": row["created_at"], **json.loads(row["payload"])}
             for row in rows
@@ -544,6 +555,7 @@ def evaluate_all(
     bootstrap: Bootstrap,
     *,
     benchmark_cache: dict[int, GameweekBenchmark] | None = None,
+    refresh: bool = False,
 ) -> list[GameweekEvaluation]:
     evaluations: list[GameweekEvaluation] = []
     for snapshot in store.all():
@@ -553,7 +565,9 @@ def evaluate_all(
         benchmark: GameweekBenchmark | None = None
         if gw_info is not None and (gw_info.finished or gw_info.is_current):
             live = client.event_live_stats(
-                gameweek, ttl=FINISHED_LIVE_TTL if gw_info.data_checked else None
+                gameweek,
+                refresh=refresh and not gw_info.data_checked,
+                ttl=FINISHED_LIVE_TTL if gw_info.data_checked else None,
             )
         if live:
             if benchmark_cache is not None and gw_info.finished and gameweek in benchmark_cache:

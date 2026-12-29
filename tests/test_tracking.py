@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -15,14 +17,18 @@ class FakeClient:
         self._bootstrap = bootstrap
         self._fixtures = fixtures
         self._live = live
+        self.bootstrap_calls: list[bool] = []
+        self.event_live_calls: list[tuple[int, bool, int | None]] = []
 
     def bootstrap(self, *, refresh: bool = False):
+        self.bootstrap_calls.append(refresh)
         return self._bootstrap
 
     def fixtures(self, *, refresh: bool = False):
         return self._fixtures
 
     def event_live_stats(self, event: int, *, refresh: bool = False, ttl: int | None = None):
+        self.event_live_calls.append((event, refresh, ttl))
         return self._live.get(event, {})
 
 
@@ -130,6 +136,108 @@ class TrackingTests(unittest.TestCase):
             result = state.auto_update()
         self.assertEqual(result["poll_seconds"], 300.0)
         self.assertEqual(result["next_gameweek"], 2)
+
+    def test_dashboard_skips_snapshot_after_deadline(self) -> None:
+        from dataclasses import replace
+
+        past_gw = replace(
+            self.bootstrap.gameweeks[1], deadline_time="2026-08-21T17:30:00Z"
+        )
+        bootstrap = replace(
+            self.bootstrap, gameweeks=(self.bootstrap.gameweeks[0], past_gw)
+        )
+        client = FakeClient(bootstrap, self.fixtures, self.live)
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client)
+            summary = state.summary()
+            self.assertIsNone(store.get(2))
+        self.assertEqual(summary["gameweeks"], [])
+
+    def test_dashboard_reuses_evaluated_context_until_refresh(self) -> None:
+        with SnapshotStore(self.db) as store:
+            take_snapshot(store, self.client, gameweek=1)
+            take_snapshot(store, self.client, gameweek=2)
+            state = DashboardState(store, self.client)
+            self.client.event_live_calls.clear()
+
+            state.summary()
+            first_calls = len(self.client.event_live_calls)
+            self.assertGreater(first_calls, 0)
+
+            state.summary()
+            state.gameweek(1)
+            self.assertEqual(len(self.client.event_live_calls), first_calls)
+
+            state.summary(refresh=True)
+            self.assertGreater(len(self.client.event_live_calls), first_calls)
+
+    def test_dashboard_cache_invalidates_when_snapshot_is_saved(self) -> None:
+        with SnapshotStore(self.db) as store:
+            take_snapshot(store, self.client, gameweek=1)
+            state = DashboardState(store, self.client)
+            self.assertEqual(len(state.summary()["gameweeks"]), 2)
+            updated = store.get(2)
+            updated["expected_points"] = 99.0
+            store.save(2, updated)
+            row = next(r for r in state.summary()["gameweeks"] if r["gameweek"] == 2)
+            self.assertEqual(row["predicted_points"], 99.0)
+
+    def test_cached_summary_is_served_while_refresh_is_in_flight(self) -> None:
+        entered = threading.Event()
+        release = threading.Event()
+
+        class BlockingClient(FakeClient):
+            def bootstrap(self, *, refresh: bool = False):
+                if refresh:
+                    entered.set()
+                    release.wait(timeout=5)
+                return super().bootstrap(refresh=refresh)
+
+        client = BlockingClient(self.bootstrap, self.fixtures, self.live)
+        with SnapshotStore(self.db) as store:
+            take_snapshot(store, client, gameweek=1)
+            state = DashboardState(store, client)
+            state.summary()
+
+            refresher = threading.Thread(target=lambda: state.summary(refresh=True))
+            refresher.start()
+            try:
+                self.assertTrue(entered.wait(timeout=2))
+                started = time.monotonic()
+                state.summary()
+                self.assertLess(time.monotonic() - started, 0.5)
+            finally:
+                release.set()
+                refresher.join(timeout=5)
+            self.assertFalse(refresher.is_alive())
+
+    def test_set_risk_keeps_previous_value_when_snapshot_fails(self) -> None:
+        class FailingClient(FakeClient):
+            def __init__(self, *args):
+                super().__init__(*args)
+                self.fail = False
+
+            def fixtures(self, *, refresh: bool = False):
+                if self.fail:
+                    raise RuntimeError("FPL unavailable")
+                return super().fixtures(refresh=refresh)
+
+        client = FailingClient(self.bootstrap, self.fixtures, self.live)
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, client, risk=0.5)
+            client.fail = True
+            with self.assertRaises(RuntimeError):
+                state.set_risk(0.9)
+            self.assertEqual(state.risk, 0.5)
+            self.assertIsNone(store.get(2))
+
+    def test_set_risk_updates_after_snapshot_succeeds(self) -> None:
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, self.client, risk=0.5)
+            payload = state.set_risk(0.9)
+            self.assertEqual(state.risk, 0.9)
+            self.assertEqual(payload["risk"], 0.9)
+            self.assertEqual(store.get(2)["risk"], 0.9)
 
     def test_percentage_change(self) -> None:
         self.assertEqual(percentage_change(68, 60), 13.3)

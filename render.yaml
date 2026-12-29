@@ -11,6 +11,8 @@ services:
         value: "3.12.6"
       - key: FPL_DATA_DIR
         value: data
+      - key: FPL_CACHE_DIR
+        value: data/cache
       - key: FPL_REFRESH_INTERVAL
         value: "21600"
       - key: FPL_RISK

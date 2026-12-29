@@ -274,7 +274,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
     client = FPLClient()
     store = SnapshotStore()
-    state = DashboardState(store, client, risk=risk)
+    state = DashboardState(store, client, risk=risk, refresh_interval=interval)
     server = serve(state, host=host, port=port, refresh_interval=interval)
     bound_host, bound_port = server.server_address[:2]
     print(f"Serving dashboard at http://{bound_host}:{bound_port}", flush=True)
@@ -288,6 +288,9 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        refresher = getattr(server, "refresher", None)
+        if refresher is not None:
+            refresher.stop()
         server.shutdown()
         server.server_close()
         store.close()

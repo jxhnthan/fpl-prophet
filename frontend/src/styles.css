@@ -84,7 +84,19 @@ main {
 
 .actions {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+}
+
+.last-refreshed {
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.last-refreshed time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .tabs {
