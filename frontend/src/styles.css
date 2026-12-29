@@ -1125,7 +1125,6 @@ tbody tr:last-child td {
 
 .risk-picks {
   margin-top: 14px;
-  border-top: 1px solid var(--risk-border);
 }
 
 .risk-pick-row {
