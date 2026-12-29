@@ -86,7 +86,7 @@ function RiskBox({ detail, punts }) {
   const adjusted = detail.objective_points.toFixed(1);
 
   return (
-    <aside className={`risk-box ${risk <= 0 ? "neutral" : ""}`} aria-label="Risk appetite">
+    <aside className={risk <= 0 ? "risk-box neutral" : "risk-box"} aria-label="Risk appetite">
       <div className="risk-box-head">
         <div className="risk-box-title">
           <span className="risk-box-eyebrow">Risk appetite</span>
