@@ -1,0 +1,361 @@
+"""Dashboard server: JSON API plus the built React frontend.
+
+The server is self-maintaining: every request and a background refresher
+thread make sure a snapshot exists for the upcoming gameweek, so the model's
+team is recorded automatically each week and results are picked up as soon as
+a gameweek finishes.
+"""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+import threading
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from .api import FPLClient
+from .model import DEFAULT_RISK, load_projections
+from .models import Bootstrap
+from .tracking import (
+    GameweekEvaluation,
+    SnapshotStore,
+    evaluate_all,
+    parse_time,
+    percentage_change,
+    take_snapshot,
+)
+
+WEB_DIR = Path(__file__).parent / "web"
+CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+}
+LIVE_REFRESH_INTERVAL = 300.0  # while the current gameweek is still being played
+CHECK_REFRESH_INTERVAL = 600.0  # finished, but FPL has not data-checked it yet
+DEFAULT_REFRESH_INTERVAL = 21600.0  # idle: six hours
+
+
+def log(message: str) -> None:
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print(f"[fpl] {stamp} {message}", flush=True)
+
+
+class DashboardState:
+    def __init__(
+        self, store: SnapshotStore, client: FPLClient, *, risk: float = DEFAULT_RISK
+    ) -> None:
+        self.store = store
+        self.client = client
+        self.risk = max(0.0, min(1.0, float(risk)))
+        self._lock = threading.Lock()
+        self._benchmark_cache: dict[int, Any] = {}
+
+    def _ensure_next_snapshot(self, bootstrap: Bootstrap) -> dict[str, Any] | None:
+        """Record the optimised squad for the upcoming gameweek if missing, or
+        re-optimise it before the deadline when the risk appetite changed."""
+        next_gw = bootstrap.next_gameweek
+        existing = self.store.get(next_gw.id)
+        deadline = parse_time(next_gw.deadline_time)
+        before_deadline = deadline is None or datetime.now(timezone.utc) <= deadline
+
+        if existing is not None:
+            stored_risk = float(existing.get("risk", 0.0))
+            if not before_deadline or abs(stored_risk - self.risk) < 1e-9:
+                return None
+
+        payload = take_snapshot(
+            self.store, self.client, gameweek=next_gw.id, risk=self.risk
+        )
+        log(
+            f"saved snapshot GW{payload['gameweek']} · {payload['formation']} · "
+            f"£{payload['cost'] / 10:.1f}m · risk {payload['risk']:.2f} · "
+            f"{payload['expected_points']:.2f} pts projected"
+        )
+        return payload
+
+    def set_risk(self, risk: float) -> dict[str, Any]:
+        """Change the risk appetite and re-optimise the upcoming gameweek."""
+        try:
+            value = float(risk)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("risk must be a number between 0 and 1") from exc
+        if not 0.0 <= value <= 1.0:
+            raise ValueError("risk must be between 0 and 1")
+
+        with self._lock:
+            bootstrap = self.client.bootstrap()
+            next_gw = bootstrap.next_gameweek
+            deadline = parse_time(next_gw.deadline_time)
+            if deadline is not None and datetime.now(timezone.utc) > deadline:
+                raise ValueError(
+                    f"GW{next_gw.id} deadline has passed; risk is locked for this gameweek"
+                )
+            self.risk = value
+            payload = take_snapshot(
+                self.store, self.client, gameweek=next_gw.id, risk=value
+            )
+            log(
+                f"saved snapshot GW{payload['gameweek']} · {payload['formation']} · "
+                f"£{payload['cost'] / 10:.1f}m · risk {payload['risk']:.2f} · "
+                f"{payload['expected_points']:.2f} pts projected"
+            )
+            return payload
+
+    def _context(self, *, refresh: bool = False) -> tuple[Bootstrap, list[GameweekEvaluation]]:
+        bootstrap = self.client.bootstrap(refresh=refresh)
+        self._ensure_next_snapshot(bootstrap)
+        evaluations = evaluate_all(
+            self.store,
+            self.client,
+            bootstrap,
+            benchmark_cache=self._benchmark_cache,
+        )
+        return bootstrap, evaluations
+
+    def auto_update(
+        self, idle_interval: float = DEFAULT_REFRESH_INTERVAL
+    ) -> dict[str, Any]:
+        """Fetch fresh FPL data, snapshot the upcoming gameweek if needed and
+        report how long until the next check is worth doing."""
+        with self._lock:
+            bootstrap = self.client.bootstrap(refresh=True)
+            payload = self._ensure_next_snapshot(bootstrap)
+            current = next(
+                (gw for gw in bootstrap.gameweeks if gw.is_current), None
+            )
+            if current is not None and not current.finished:
+                poll_seconds = LIVE_REFRESH_INTERVAL
+            elif current is not None and not current.data_checked:
+                poll_seconds = CHECK_REFRESH_INTERVAL
+            else:
+                poll_seconds = idle_interval
+            return {
+                "next_gameweek": bootstrap.next_gameweek.id,
+                "next_deadline": bootstrap.next_gameweek.deadline_time,
+                "snapshot_created": payload is not None,
+                "poll_seconds": poll_seconds,
+            }
+
+    def summary(self, *, refresh: bool = False) -> dict[str, Any]:
+        with self._lock:
+            bootstrap, evaluations = self._context(refresh=refresh)
+            next_gw = bootstrap.next_gameweek
+            rows = [
+                {
+                    "gameweek": ev.gameweek,
+                    "finished": ev.finished,
+                    "is_current": ev.is_current,
+                    "live": ev.live,
+                    "retrospective": ev.retrospective,
+                    "risk": ev.risk,
+                    "predicted_points": ev.predicted_points,
+                    "objective_points": ev.objective_points,
+                    "actual_points": ev.actual_points,
+                    "average_score": ev.average_score,
+                    "delta_average": ev.delta_average,
+                    "delta_predicted": round(ev.delta_predicted, 2),
+                    "best_xi_points": ev.benchmark.best_xi_points if ev.benchmark else None,
+                    "best_squad_points": ev.benchmark.best_squad_points if ev.benchmark else None,
+                    "delta_best": round(ev.delta_best, 2) if ev.delta_best is not None else None,
+                    "pct_average": ev.pct_average,
+                    "pct_predicted": ev.pct_predicted,
+                    "pct_best": ev.pct_best,
+                    "formation": ev.formation,
+                    "cost": ev.cost,
+                    "captain_name": ev.captain_name,
+                    "captain_points": ev.captain_points,
+                }
+                for ev in evaluations
+            ]
+            finished = [ev for ev in evaluations if ev.finished]
+            predicted = sum(ev.predicted_points for ev in finished)
+            actual = sum(ev.actual_points for ev in finished)
+            average = sum(ev.average_score for ev in finished)
+            best_xi = sum(ev.benchmark.best_xi_points for ev in finished if ev.benchmark)
+            best_squad = sum(
+                ev.benchmark.best_squad_points for ev in finished if ev.benchmark
+            )
+            return {
+                "next_gameweek": next_gw.id,
+                "next_deadline": next_gw.deadline_time,
+                "risk": self.risk,
+                "gameweeks": rows,
+                "totals": {
+                    "tracked": len(rows),
+                    "finished": len(finished),
+                    "predicted": round(predicted, 2),
+                    "actual": actual,
+                    "average": average,
+                    "delta_average": actual - average,
+                    "delta_predicted": round(actual - predicted, 2),
+                    "delta_best": round(actual - best_xi, 2),
+                    "pct_predicted": percentage_change(actual, predicted),
+                    "pct_average": percentage_change(actual, average),
+                    "pct_best": percentage_change(actual, best_xi),
+                    "best_xi": best_xi,
+                    "best_squad": best_squad,
+                },
+            }
+
+    def gameweek(self, gameweek: int, *, refresh: bool = False) -> dict[str, Any]:
+        with self._lock:
+            _, evaluations = self._context(refresh=refresh)
+            for ev in evaluations:
+                if ev.gameweek == gameweek:
+                    return ev.to_dict()
+            raise KeyError(f"no snapshot for gameweek {gameweek}")
+
+    def bootstrap_players(self, *, top: int = 100, event: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            bootstrap, gw, projections = load_projections(
+                self.client, gameweek=event, horizon=1
+            )
+            return {
+                "gameweek": gw,
+                "players": [
+                    {
+                        "id": p.player.id,
+                        "name": p.player.name,
+                        "position": p.player.position,
+                        "team": bootstrap.team(p.player.team_id).short_name,
+                        "team_code": bootstrap.team(p.player.team_id).code,
+                        "cost": p.player.cost,
+                        "selected_by": p.player.selected_by,
+                        "expected_points": round(p.expected_points, 2),
+                        "opponent": p.opponent,
+                        "difficulty": p.difficulty,
+                    }
+                    for p in projections[:top]
+                ],
+            }
+
+
+def make_handler(state: DashboardState):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "fpl-dashboard/0.1"
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_file(self, relative: str) -> None:
+            candidate = (WEB_DIR / relative.lstrip("/")).resolve()
+            if not candidate.is_relative_to(WEB_DIR.resolve()) or not candidate.is_file():
+                self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                return
+            body = candidate.read_bytes()
+            content_type = (
+                CONTENT_TYPES.get(candidate.suffix)
+                or mimetypes.guess_type(candidate.name)[0]
+                or "application/octet-stream"
+            )
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            path = parsed.path
+            query = parse_qs(parsed.query)
+            try:
+                if path in ("/", "/index.html"):
+                    self._send_file("index.html")
+                elif path == "/api/health":
+                    self._send_json({"ok": True})
+                elif path == "/api/summary":
+                    self._send_json(state.summary(refresh="refresh" in query))
+                elif path == "/api/refresh":
+                    self._send_json(state.auto_update())
+                elif path.startswith("/api/gameweek/"):
+                    gw = int(path.rsplit("/", 1)[1])
+                    self._send_json(state.gameweek(gw, refresh="refresh" in query))
+                elif path == "/api/players":
+                    top = int(query.get("top", ["100"])[0])
+                    gw = int(query["gw"][0]) if "gw" in query else None
+                    self._send_json(state.bootstrap_players(top=top, event=gw))
+                elif path.startswith("/api/"):
+                    self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                else:
+                    self._send_file(path)
+            except KeyError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if parsed.path != "/api/risk":
+                self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                payload = state.set_risk(body.get("risk", 0.0))
+                self._send_json(payload, HTTPStatus.CREATED)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    return Handler
+
+
+class AutoRefresher(threading.Thread):
+    """Background thread that keeps the upcoming gameweek snapshot in place."""
+
+    def __init__(self, state: DashboardState, interval: float = DEFAULT_REFRESH_INTERVAL) -> None:
+        super().__init__(daemon=True, name="fpl-auto-refresher")
+        self.state = state
+        self.interval = interval
+        self._stop_event = threading.Event()
+
+    def run(self) -> None:
+        while not self._stop_event.is_set():
+            wait = self.interval
+            try:
+                result = self.state.auto_update(idle_interval=self.interval)
+                wait = float(result.get("poll_seconds", self.interval))
+            except Exception as exc:  # noqa: BLE001
+                log(f"auto-refresh failed: {exc}")
+            if self._stop_event.wait(wait):
+                break
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+
+def serve(
+    state: DashboardState,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    auto_refresh: bool = True,
+    refresh_interval: float = DEFAULT_REFRESH_INTERVAL,
+) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), make_handler(state))
+    if auto_refresh:
+        refresher = AutoRefresher(state, refresh_interval)
+        refresher.start()
+        server.refresher = refresher  # type: ignore[attr-defined]
+    return server
