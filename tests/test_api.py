@@ -111,6 +111,16 @@ class FPLClientTests(unittest.TestCase):
             client.get("test")
         self.assertEqual(len(client._session.calls), 1)
 
+    def test_last_fetched_at_is_recorded_from_cache_or_network(self) -> None:
+        client = self._client([FakeResponse({"ok": True})])
+        self.assertIsNone(client.last_fetched_at)
+        client.get("test")
+        self.assertIsNotNone(client.last_fetched_at)
+
+        other = self._client([requests.ConnectionError("should not be called")])
+        other.get("test")
+        self.assertIsNotNone(other.last_fetched_at)
+
     def test_bootstrap_parsing_is_cached_for_unchanged_payload(self) -> None:
         raw = {
             "teams": [{"id": 1, "code": 1, "name": "Team 1", "short_name": "T1"}],
@@ -207,6 +217,7 @@ class HandlerTests(unittest.TestCase):
         status, summary = self._json("/api/summary")
         self.assertEqual(status, 200)
         self.assertEqual(summary["next_gameweek"], 2)
+        self.assertIn("last_refreshed_at", summary)
         self.assertEqual([row["gameweek"] for row in summary["gameweeks"]], [1, 2])
 
         status, detail = self._json("/api/gameweek/1")

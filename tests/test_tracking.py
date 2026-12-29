@@ -123,6 +123,12 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(result["poll_seconds"], 21600.0)
         self.assertEqual(result["next_gameweek"], 2)
 
+    def test_auto_update_uses_configured_idle_interval(self) -> None:
+        with SnapshotStore(self.db) as store:
+            state = DashboardState(store, self.client, refresh_interval=1800.0)
+            result = state.auto_update()
+        self.assertEqual(result["poll_seconds"], 1800.0)
+
     def test_auto_update_live_poll_interval(self) -> None:
         from dataclasses import replace
 

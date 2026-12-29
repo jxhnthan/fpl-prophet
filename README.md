@@ -83,6 +83,7 @@ npm run build   # outputs to ../fpl/web
   - Build: `pip install -r requirements.txt`
   - Start: `python -m fpl ui --host 0.0.0.0 --port $PORT`
   - Health check: `/api/health`
+  - Background refresh: every 5 min while a gameweek is live, every 10 min while a finished gameweek awaits FPL data checks, otherwise every `FPL_REFRESH_INTERVAL` (default 6h). `FPL_CACHE_DIR` is set to `data/cache` so the FPL response cache persists alongside the database if a Render disk is mounted at `data`.
 - **Vercel**: deploys the React frontend. `vercel.json` (repo root) and `frontend/vercel.json` (if Root Directory is `frontend`) build with Vite and proxy `/api/*` to the Render service via `rewrites`.
 
 ## Tests
