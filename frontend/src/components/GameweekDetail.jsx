@@ -90,83 +90,106 @@ function BestXITable({ players, points, delta, pctValue }) {
 function RiskBox({ detail, punts }) {
   const risk = Number(detail.risk || 0);
   const pct = Math.round(risk * 100);
-  const expected = detail.predicted_points.toFixed(1);
-  const adjusted = detail.objective_points.toFixed(1);
+  const neutral = risk <= 0;
+  const expected = Number(detail.predicted_points || 0);
+  const adjusted = Number(detail.objective_points ?? expected);
+  const uplift = adjusted - expected;
+  const fill = Math.max(0, Math.min(100, pct));
 
   return (
-    <aside className={risk <= 0 ? "risk-box neutral" : "risk-box"} aria-label="Risk appetite">
-      <div className="risk-box-head">
-        <div className="risk-box-title">
-          <span className="risk-box-eyebrow">Risk appetite</span>
-          <div className="risk-box-value-row">
-            <strong className="risk-box-value">{pct}%</strong>
-            <span className="risk-box-caption">
-              {risk <= 0
+    <aside className={neutral ? "risk-box neutral" : "risk-box"} aria-label="Risk appetite">
+      <div className="risk-grid">
+        <div className="risk-tile risk-tile-exposure">
+          <div className="risk-tile-head">
+            <span className="risk-eyebrow">Risk appetite</span>
+            <span className="risk-caption">
+              {neutral
                 ? "pure expected points"
                 : `${punts.length} punt pick${punts.length === 1 ? "" : "s"}`}
             </span>
           </div>
+          <strong className="risk-value">{pct}%</strong>
+          <div
+            className="risk-meter"
+            role="meter"
+            aria-label="Risk appetite"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+          >
+            <span className="risk-meter-fill" style={{ width: `${fill}%` }} />
+            <span className="risk-meter-thumb" style={{ left: `${fill}%` }} />
+          </div>
+          <div className="risk-meter-scale" aria-hidden="true">
+            <span>0%</span>
+            <span>50%</span>
+            <span>100%</span>
+          </div>
         </div>
-        <div className="risk-box-stats">
-          <div className="risk-stat">
-            <span className="risk-stat-label">Expected</span>
+
+        <div className="risk-tile risk-tile-stat">
+          <span className="risk-stat-label">Expected</span>
+          <span className="risk-stat-value">
+            {expected.toFixed(1)}
+            <span className="risk-stat-unit">pts</span>
+          </span>
+        </div>
+
+        {!neutral && (
+          <div className="risk-tile risk-tile-stat accent">
+            <span className="risk-stat-label">Risk-adjusted</span>
             <span className="risk-stat-value">
-              {expected}
+              {adjusted.toFixed(1)}
               <span className="risk-stat-unit">pts</span>
             </span>
+            <span className="risk-stat-delta">+{uplift.toFixed(1)} vs expected</span>
           </div>
-          {risk > 0 && (
-            <div className="risk-stat">
-              <span className="risk-stat-label">Risk-adjusted</span>
-              <span className="risk-stat-value accent">
-                {adjusted}
-                <span className="risk-stat-unit">pts</span>
-              </span>
-            </div>
+        )}
+
+        <div
+          className={`risk-tile risk-tile-explainer${
+            !neutral && punts.length === 0 ? " wide" : ""
+          }`}
+        >
+          <span className="risk-tile-title">How scoring works</span>
+          {neutral ? (
+            <p className="risk-box-note">
+              The squad maximises projected points without chasing historical ceilings.
+            </p>
+          ) : (
+            <>
+              <div className="risk-formula">
+                <span>Expected</span>
+                <span className="risk-formula-op">+</span>
+                <strong>{pct}%</strong>
+                <span className="risk-formula-op">×</span>
+                <span>(Ceiling − Expected)</span>
+              </div>
+              <dl className="risk-notes">
+                <div>
+                  <dt>Ceiling</dt>
+                  <dd>Player&apos;s 90th percentile gameweek score</dd>
+                </div>
+                <div>
+                  <dt>Punt picks</dt>
+                  <dd>Biggest upside at a small expected-points cost</dd>
+                </div>
+                <div>
+                  <dt>Captain</dt>
+                  <dd>Stays on the highest expected-points starter</dd>
+                </div>
+              </dl>
+            </>
           )}
         </div>
-      </div>
 
-      <div className="risk-meter" aria-hidden="true">
-        <span className="risk-meter-fill" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
-      </div>
-
-      {risk <= 0 ? (
-        <p className="risk-box-note">
-          The squad maximises projected points without chasing historical ceilings.
-        </p>
-      ) : (
-        <>
-          <div className="risk-explainer">
-            <div className="risk-formula">
-              <span className="risk-formula-label">Risk score</span>
-              <span className="risk-formula-op">=</span>
-              <span>Expected</span>
-              <span className="risk-formula-op">+</span>
-              <strong>{pct}%</strong>
-              <span className="risk-formula-op">×</span>
-              <span>(Ceiling − Expected)</span>
-            </div>
-            <dl className="risk-notes">
-              <div>
-                <dt>Ceiling</dt>
-                <dd>Each player's 90th percentile gameweek score.</dd>
-              </div>
-              <div>
-                <dt>Highlighted picks</dt>
-                <dd>The biggest upside, often at a small expected-points cost.</dd>
-              </div>
-              <div>
-                <dt>Captain</dt>
-                <dd>Stays on the highest expected-points starter.</dd>
-              </div>
-            </dl>
-          </div>
-          {punts.length > 0 && (
+        {!neutral && punts.length > 0 && (
+          <div className="risk-tile risk-tile-picks">
+            <span className="risk-tile-title">Punt picks</span>
             <div className="risk-picks">
               <div className="risk-pick-row risk-pick-head">
                 <span />
-                <span>Punt pick</span>
+                <span>Player</span>
                 <span className="risk-metric">xPts</span>
                 <span className="risk-metric">Ceiling</span>
                 <span className="risk-metric">Uplift</span>
@@ -186,9 +209,9 @@ function RiskBox({ detail, punts }) {
                 </div>
               ))}
             </div>
-          )}
-        </>
-      )}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }
