@@ -341,12 +341,6 @@ export default function ModelInfo() {
             The projection ignores transfers, chips, multi-week squad planning, set-piece
             duties and player-level rotation news beyond <code>chance_of_playing</code>.
           </li>
-          <li>
-            Natural next steps: a learned player-level model (Poisson / negative-binomial GLMs or
-            gradient boosting on multi-season data), a dedicated minutes model, penalty and
-            set-piece boosts, captaincy ceiling rather than mean, and Monte Carlo simulation
-            of the gameweek distribution.
-          </li>
         </ul>
       </section>
     </article>
