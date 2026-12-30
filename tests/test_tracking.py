@@ -118,6 +118,33 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(summary["totals"]["tracked"], 1)
         self.assertEqual(summary["totals"]["finished"], 0)
 
+    def test_dashboard_accuracy_report(self) -> None:
+        with SnapshotStore(self.db) as store:
+            take_snapshot(store, self.client, gameweek=1)
+            take_snapshot(store, self.client, gameweek=2)
+            state = DashboardState(store, self.client)
+            self.client.event_live_calls.clear()
+            report = state.accuracy()
+            calls_after_first = len(self.client.event_live_calls)
+            self.assertIs(state.accuracy(), report)
+            self.assertEqual(len(self.client.event_live_calls), calls_after_first)
+
+        self.assertEqual([g["gameweek"] for g in report["gameweeks"]], [1])
+        gw1 = report["gameweeks"][0]
+        self.assertTrue(gw1["retrospective"])
+        self.assertEqual(gw1["players"], len(self.players))
+        for key in ("mae", "rmse", "bias", "spearman", "top20_actual"):
+            self.assertIsNotNone(gw1[key])
+        self.assertEqual(len(report["samples"]), len(self.players))
+        sample = next(s for s in report["samples"] if s["id"] == self.players[0].id)
+        self.assertEqual(sample["gameweek"], 1)
+        self.assertEqual(sample["actual"], 2)
+        self.assertEqual(sample["name"], self.players[0].name)
+        self.assertEqual(sample["position"], self.players[0].position)
+        self.assertEqual(sample["cost"], self.players[0].cost)
+        self.assertIn("team", sample)
+        self.assertIn("xp", sample)
+
     def test_auto_update_idle_poll_interval(self) -> None:
         with SnapshotStore(self.db) as store:
             state = DashboardState(store, self.client)

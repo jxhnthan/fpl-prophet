@@ -15,3 +15,5 @@ export const fetchSummary = (refresh = false) =>
 export const fetchGameweek = (gameweek, refresh = false) =>
   api(`/api/gameweek/${gameweek}${refresh ? "?refresh=1" : ""}`);
 export const fetchPlayers = (top = 25) => api(`/api/players?top=${top}`);
+export const fetchAccuracy = (refresh = false) =>
+  api(`/api/accuracy${refresh ? "?refresh=1" : ""}`);

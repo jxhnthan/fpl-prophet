@@ -26,6 +26,7 @@ from .models import Bootstrap
 from .tracking import (
     GameweekEvaluation,
     SnapshotStore,
+    build_accuracy_report,
     evaluate_all,
     optimise_snapshot,
     parse_time,
@@ -88,11 +89,13 @@ class DashboardState:
         self._projections_cache: dict[
             tuple[int | None, int], tuple[float, Bootstrap, int, list[Projection]]
         ] = {}
+        self._accuracy_cache: tuple[float, int, dict[str, Any]] | None = None
 
     def _invalidate(self) -> None:
         with self._lock:
             self._context_cache = None
             self._projections_cache.clear()
+            self._accuracy_cache = None
 
     def _snapshot_block_reason(
         self, bootstrap: Bootstrap, *, now: datetime | None = None
@@ -327,6 +330,22 @@ class DashboardState:
                 return ev.to_dict()
         raise KeyError(f"no snapshot for gameweek {gameweek}")
 
+    def accuracy(self, *, refresh: bool = False) -> dict[str, Any]:
+        if not refresh:
+            with self._lock:
+                cached = self._accuracy_cache
+                if (
+                    cached is not None
+                    and cached[1] == self.store.revision
+                    and time.monotonic() - cached[0] <= self.cache_ttl
+                ):
+                    return cached[2]
+        bootstrap, evaluations = self._context(refresh=refresh)
+        report = build_accuracy_report(self.store, bootstrap, evaluations)
+        with self._lock:
+            self._accuracy_cache = (time.monotonic(), self.store.revision, report)
+        return report
+
     def _projections(
         self, *, event: int | None = None, refresh: bool = False
     ) -> tuple[Bootstrap, int, list[Projection]]:
@@ -454,6 +473,8 @@ def make_handler(state: DashboardState):
                     self._send_json({"ok": True})
                 elif path == "/api/summary":
                     self._send_json(state.summary(refresh=refresh))
+                elif path == "/api/accuracy":
+                    self._send_json(state.accuracy(refresh=refresh))
                 elif path == "/api/refresh":
                     self._send_json(state.auto_update())
                 elif path.startswith("/api/gameweek/"):

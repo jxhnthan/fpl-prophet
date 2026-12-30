@@ -306,6 +306,7 @@ class GameweekEvaluation:
     bench: list[PlayerEvaluation] = field(default_factory=list)
     benchmark: GameweekBenchmark | None = None
     diagnostics: dict[str, float] | None = None
+    live_points: dict[int, int] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def delta_average(self) -> int:
@@ -421,6 +422,7 @@ def compute_diagnostics(
     actual = [a for _, a in pairs]
     mae = sum(abs(p - a) for p, a in pairs) / len(pairs)
     rmse = math.sqrt(sum((p - a) ** 2 for p, a in pairs) / len(pairs))
+    bias = sum(a - p for p, a in pairs) / len(pairs)
     spearman = _pearson(_average_ranks(predicted), _average_ranks(actual))
     top = sorted(pairs, key=lambda pair: -pair[0])[:20] or [(0.0, 0.0)]
     top20_actual = sum(a for _, a in top) / len(top)
@@ -428,9 +430,74 @@ def compute_diagnostics(
         "players": len(pairs),
         "mae": round(mae, 3),
         "rmse": round(rmse, 3),
+        "bias": round(bias, 3),
         "spearman": round(spearman, 3),
         "top20_actual": round(top20_actual, 2),
     }
+
+
+def pool_samples(
+    snapshot: Mapping[str, Any],
+    live_points: Mapping[int, int],
+    bootstrap: Bootstrap,
+) -> list[dict[str, Any]]:
+    """Player-level predicted vs actual points for a snapshot's projection pool."""
+    players = {player.id: player for player in bootstrap.players}
+    samples: list[dict[str, Any]] = []
+    for item in snapshot.get("pool") or []:
+        pid = int(item["id"])
+        player = players.get(pid)
+        team = bootstrap.teams.get(player.team_id) if player is not None else None
+        samples.append(
+            {
+                "id": pid,
+                "name": item.get("name") or (player.name if player else str(pid)),
+                "position": item.get("position") or (player.position if player else "?"),
+                "team": item.get("team") or (team.short_name if team else "-"),
+                "cost": int(item.get("cost", player.cost if player else 0)),
+                "xp": round(float(item.get("xp", item.get("expected_points", 0.0))), 3),
+                "actual": int(live_points.get(pid, 0)),
+            }
+        )
+    return samples
+
+
+def build_accuracy_report(
+    store: SnapshotStore,
+    bootstrap: Bootstrap,
+    evaluations: Sequence[GameweekEvaluation],
+) -> dict[str, Any]:
+    """Per-gameweek diagnostics plus pooled player samples for accuracy charts."""
+    gameweeks: list[dict[str, Any]] = []
+    samples: list[dict[str, Any]] = []
+    for ev in evaluations:
+        if not ev.finished:
+            continue
+        snapshot = store.get(ev.gameweek)
+        diagnostics = ev.diagnostics or {}
+        gw_samples: list[dict[str, Any]] = []
+        if snapshot is not None and ev.live_points:
+            gw_samples = pool_samples(snapshot, ev.live_points, bootstrap)
+            for sample in gw_samples:
+                sample["gameweek"] = ev.gameweek
+            samples.extend(gw_samples)
+        gameweeks.append(
+            {
+                "gameweek": ev.gameweek,
+                "retrospective": ev.retrospective,
+                "players": diagnostics.get("players", len(gw_samples)),
+                "mae": diagnostics.get("mae"),
+                "rmse": diagnostics.get("rmse"),
+                "bias": diagnostics.get("bias"),
+                "spearman": diagnostics.get("spearman"),
+                "top20_actual": diagnostics.get("top20_actual"),
+                "predicted_points": ev.predicted_points,
+                "actual_points": ev.actual_points,
+                "average_score": ev.average_score,
+                "best_xi_points": ev.benchmark.best_xi_points if ev.benchmark else None,
+            }
+        )
+    return {"gameweeks": gameweeks, "samples": samples}
 
 
 def compute_benchmark(
@@ -601,6 +668,7 @@ def evaluate_snapshot(
         bench=[player_eval(p) for p in bench_raw],
         benchmark=benchmark,
         diagnostics=compute_diagnostics(snapshot, live_points),
+        live_points=live_points,
     )
 
 

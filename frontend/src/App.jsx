@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { fetchGameweek, fetchPlayers, fetchSummary } from "./api.js";
+import { fetchAccuracy, fetchGameweek, fetchPlayers, fetchSummary } from "./api.js";
+import AccuracyPanel from "./components/AccuracyPanel.jsx";
 import CumulativeChart from "./components/CumulativeChart.jsx";
 import GameweekDetail from "./components/GameweekDetail.jsx";
 import GameweekTable from "./components/GameweekTable.jsx";
@@ -15,6 +16,7 @@ export default function App() {
   const [tab, setTab] = useState("overview");
   const [summary, setSummary] = useState(null);
   const [players, setPlayers] = useState(null);
+  const [accuracy, setAccuracy] = useState(null);
   const [selectedGw, setSelectedGw] = useState(null);
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -79,6 +81,22 @@ export default function App() {
     };
   }, [selectedGw, notify]);
 
+  useEffect(() => {
+    if (tab !== "accuracy") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await fetchAccuracy(false);
+        if (!cancelled) setAccuracy(data);
+      } catch (error) {
+        if (!cancelled) notify(error.message, true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, notify]);
+
   const hasLiveGameweek = Boolean(
     summary?.gameweeks?.some((gw) => gw.is_current && !gw.finished)
   );
@@ -126,8 +144,15 @@ export default function App() {
       await loadSummary(true, false);
       const detailPromise =
         selectedGw !== null ? fetchGameweek(selectedGw) : Promise.resolve(null);
-      const [, detailData] = await Promise.all([loadPlayers(), detailPromise]);
+      const accuracyPromise =
+        tab === "accuracy" ? fetchAccuracy(false) : Promise.resolve(null);
+      const [, detailData, accuracyData] = await Promise.all([
+        loadPlayers(),
+        detailPromise,
+        accuracyPromise,
+      ]);
       if (detailData) setDetail(detailData);
+      if (accuracyData) setAccuracy(accuracyData);
       notify("Data refreshed");
     } catch (error) {
       notify(error.message, true);
@@ -165,13 +190,20 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={tab === "accuracy" ? "active" : ""}
+            onClick={() => setTab("accuracy")}
+          >
+            Accuracy
+          </button>
+          <button
+            type="button"
             className={tab === "model" ? "active" : ""}
             onClick={() => setTab("model")}
           >
             Model
           </button>
         </nav>
-        {tab === "overview" && (
+        {tab !== "model" && (
           <div className="actions">
             {summary?.last_refreshed_at && (
               <span
@@ -199,6 +231,12 @@ export default function App() {
           <Suspense fallback={<p className="muted">Loading model documentation…</p>}>
             <ModelInfo />
           </Suspense>
+        ) : tab === "accuracy" ? (
+          accuracy ? (
+            <AccuracyPanel data={accuracy} />
+          ) : (
+            <p className="muted">Loading accuracy report…</p>
+          )
         ) : !summary ? (
           <p className="muted">Loading dashboard…</p>
         ) : (

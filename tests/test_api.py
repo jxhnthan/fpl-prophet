@@ -227,6 +227,12 @@ class HandlerTests(unittest.TestCase):
         status, _ = self._json("/api/gameweek/99")
         self.assertEqual(status, 404)
 
+    def test_accuracy_endpoint(self) -> None:
+        status, payload = self._json("/api/accuracy")
+        self.assertEqual(status, 200)
+        self.assertEqual([g["gameweek"] for g in payload["gameweeks"]], [1])
+        self.assertGreater(len(payload["samples"]), 0)
+
     def test_invalid_query_parameters_return_400(self) -> None:
         self.assertEqual(self._json("/api/gameweek/not-a-number")[0], 400)
         self.assertEqual(self._json("/api/players?top=abc")[0], 400)

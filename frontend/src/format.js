@@ -16,6 +16,21 @@ export const deltaClass = (value) => {
 
 export const POSITIONS = ["GKP", "DEF", "MID", "FWD"];
 
+export const POSITION_COLORS = {
+  GKP: "#b45309",
+  DEF: "#2563eb",
+  MID: "#0f7b4f",
+  FWD: "#c96442",
+};
+
+export const niceStep = (raw) => {
+  if (raw <= 0) return 1;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
+  return nice * power;
+};
+
 export const formationFromPlayers = (players = []) => {
   const counts = { DEF: 0, MID: 0, FWD: 0 };
   for (const player of players) {
