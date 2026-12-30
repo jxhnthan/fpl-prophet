@@ -221,6 +221,7 @@ class DashboardState:
                 refresh=refresh,
             )
             with self._lock:
+                self._accuracy_cache = None
                 self._context_cache = (
                     time.monotonic(),
                     self.store.revision,

@@ -49,7 +49,8 @@ python -m fpl players --search "Salah" --refresh
 
 `python -m fpl ui` serves both the JSON API and the built React frontend from `fpl/web`.
 
-- API routes: `/api/summary`, `/api/gameweek/<gw>`, `/api/players`, `/api/risk`, `/api/refresh`, `/api/health`
+- API routes: `/api/summary`, `/api/gameweek/<gw>`, `/api/players`, `/api/accuracy`, `/api/risk`, `/api/refresh`, `/api/health`
+- The **Accuracy** tab shows model diagnostics for finished gameweeks from `/api/accuracy`: predicted-vs-actual scatter, calibration curve, per-gameweek MAE/RMSE/Spearman/top-20 trends, residuals by position and price band, and biggest misses.
 - Snapshot lifecycle: one snapshot per gameweek is recorded before its deadline and kept in `data/fpl.sqlite` (`FPL_DATA_DIR`). The next gameweek's squad is only launched once the current gameweek has finished (`finished` in the FPL bootstrap), never while it is still being played and never after the target deadline. Existing pre-deadline snapshots are refreshed as projections change.
 
 Frontend development:

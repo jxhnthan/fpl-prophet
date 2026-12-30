@@ -290,6 +290,12 @@ export default function ModelInfo() {
           snapshot created after the gameweek deadline is flagged <em>post-hoc</em> because it used
           data from the gameweek itself.
         </p>
+        <p>
+          The Accuracy tab (<code>/api/accuracy</code>) aggregates these diagnostics per finished
+          gameweek and exposes player-level samples for the predicted-vs-actual scatter,
+          calibration curve, MAE/RMSE/Spearman/top-20 trends, residuals by position and price band,
+          and biggest misses.
+        </p>
       </section>
 
       <section className="doc-section">

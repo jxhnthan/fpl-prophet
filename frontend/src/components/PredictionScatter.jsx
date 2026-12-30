@@ -79,6 +79,7 @@ export default function PredictionScatter({ samples }) {
   const radius = (count) => Math.min(14, 2.6 + Math.sqrt(count) * 1.25);
 
   const toggle = (position) => {
+    setHover(null);
     setHidden((prev) => {
       const next = new Set(prev);
       if (next.has(position)) {
