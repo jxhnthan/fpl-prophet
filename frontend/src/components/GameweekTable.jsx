@@ -21,12 +21,12 @@ export default function GameweekTable({ gameweeks, selected, onSelect, nextGamew
               <th>GW</th>
               <th className="num">Predicted</th>
               <th className="num">Actual</th>
-              <th className="num">Average</th>
+              <th className="num col-mobile-hide">Average</th>
               <th className="num">vs Avg</th>
-              <th className="num">Best XI</th>
-              <th className="num">vs Best</th>
-              <th>Formation</th>
-              <th>Captain</th>
+              <th className="num col-mobile-hide">Best XI</th>
+              <th className="num col-mobile-hide">vs Best</th>
+              <th className="col-mobile-hide">Formation</th>
+              <th className="col-mobile-hide">Captain</th>
             </tr>
           </thead>
           <tbody>
@@ -50,7 +50,10 @@ export default function GameweekTable({ gameweeks, selected, onSelect, nextGamew
                   <td>
                     <strong>GW{gw.gameweek}</strong> <span className="muted">{status}</span>
                     {gw.risk > 0 && (
-                      <span className="muted"> \ risk {Math.round(gw.risk * 100)}%</span>
+                      <span className="muted col-mobile-hide">
+                        {" "}
+                        \ risk {Math.round(gw.risk * 100)}%
+                      </span>
                     )}
                     {gw.retrospective && (
                       <span
@@ -65,22 +68,26 @@ export default function GameweekTable({ gameweeks, selected, onSelect, nextGamew
                   <td className={`num ${hasResult ? deltaClass(gw.delta_predicted) : "neutral"}`}>
                     {hasResult ? gw.actual_points : "—"}
                   </td>
-                  <td className="num">{gw.finished ? gw.average_score : "—"}</td>
+                  <td className="num col-mobile-hide">{gw.finished ? gw.average_score : "—"}</td>
                   <td className={`num ${gw.finished ? deltaClass(gw.delta_average) : "neutral"}`}>
                     {gw.finished
                       ? `${signed(gw.delta_average)} (${percent(gw.pct_average)})`
                       : "—"}
                   </td>
-                  <td className="num">
+                  <td className="num col-mobile-hide">
                     {hasResult ? gw.best_xi_points.toFixed(0) : "—"}
                   </td>
-                  <td className={`num ${hasResult ? deltaClass(gw.delta_best) : "neutral"}`}>
+                  <td
+                    className={`num col-mobile-hide ${
+                      hasResult ? deltaClass(gw.delta_best) : "neutral"
+                    }`}
+                  >
                     {hasResult
                       ? `${signed(gw.delta_best, 1)} (${percent(gw.pct_best)})`
                       : "—"}
                   </td>
-                  <td>{gw.formation}</td>
-                  <td>{gw.captain_name}</td>
+                  <td className="col-mobile-hide">{gw.formation}</td>
+                  <td className="col-mobile-hide">{gw.captain_name}</td>
                 </tr>
               );
             })}

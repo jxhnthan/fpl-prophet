@@ -17,10 +17,10 @@ export default function PlayersTable({ data }) {
               <th>Pos</th>
               <th>Player</th>
               <th>Team</th>
-              <th>Price</th>
-              <th className="num">Owned</th>
+              <th className="col-mobile-hide">Price</th>
+              <th className="num col-mobile-hide">Owned</th>
               <th>Fixture</th>
-              <th className="num">FDR</th>
+              <th className="num col-mobile-hide">FDR</th>
               <th className="num">xPts</th>
             </tr>
           </thead>
@@ -39,10 +39,10 @@ export default function PlayersTable({ data }) {
                     {player.team}
                   </span>
                 </td>
-                <td>{money(player.cost)}</td>
-                <td className="num">{Number(player.selected_by).toFixed(1)}%</td>
+                <td className="col-mobile-hide">{money(player.cost)}</td>
+                <td className="num col-mobile-hide">{Number(player.selected_by).toFixed(1)}%</td>
                 <td>{player.opponent}</td>
-                <td className="num">{player.difficulty.toFixed(1)}</td>
+                <td className="num col-mobile-hide">{player.difficulty.toFixed(1)}</td>
                 <td className="num">{player.expected_points.toFixed(2)}</td>
               </tr>
             ))}

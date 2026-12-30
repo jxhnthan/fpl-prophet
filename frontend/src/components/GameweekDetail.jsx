@@ -11,11 +11,11 @@ function PlayerTable({ players }) {
           <tr>
             <th>Pos</th>
             <th>Player</th>
-            <th>Team</th>
+            <th className="col-mobile-hide">Team</th>
             <th>Fixture</th>
             <th className="num">xPts</th>
-            <th className="num">Ceiling</th>
-            <th className="num">Mins</th>
+            <th className="num col-mobile-hide">Ceiling</th>
+            <th className="num col-mobile-hide">Mins</th>
             <th className="num">Actual</th>
           </tr>
         </thead>
@@ -30,7 +30,7 @@ function PlayerTable({ players }) {
                 {p.role === "captain" && <span className="badge c">C</span>}
                 {p.role === "vice_captain" && <span className="badge v">V</span>}
               </td>
-              <td>
+              <td className="col-mobile-hide">
                 <span className="team-cell">
                   <TeamBadge code={p.team_code} team={p.team} size={16} />
                   {p.team}
@@ -38,8 +38,8 @@ function PlayerTable({ players }) {
               </td>
               <td>{p.opponent}</td>
               <td className="num">{Number(p.expected_points).toFixed(2)}</td>
-              <td className="num">{Number(p.ceiling).toFixed(1)}</td>
-              <td className="num">{p.minutes}'</td>
+              <td className="num col-mobile-hide">{Number(p.ceiling).toFixed(1)}</td>
+              <td className="num col-mobile-hide">{p.minutes}'</td>
               <td
                 className={`num ${
                   p.yet_to_play
