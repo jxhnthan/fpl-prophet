@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import Pitch from "./Pitch.jsx";
 import TeamBadge from "./TeamBadge.jsx";
 import { deltaClass, money, percent, signed } from "../format.js";
+import { useMediaQuery } from "../useMediaQuery.js";
 
 function PlayerTable({ players }) {
   return (
@@ -218,6 +219,8 @@ function RiskBox({ detail, punts }) {
 
 export default function GameweekDetail({ detail, onClose }) {
   const [view, setView] = useState("pitch");
+  const isMobile = useMediaQuery("(max-width: 720px)");
+  const effectiveView = isMobile ? "table" : view;
   const hasResult = detail.finished || detail.live;
   const risk = Number(detail.risk || 0);
   const subs = detail.substitutions || [];
@@ -268,22 +271,24 @@ export default function GameweekDetail({ detail, onClose }) {
           <p className="muted">Snapshot taken {new Date(detail.created_at).toLocaleString()}</p>
         </div>
         <div className="panel-actions">
-          <div className="segmented">
-            <button
-              type="button"
-              className={view === "pitch" ? "active" : ""}
-              onClick={() => setView("pitch")}
-            >
-              Pitch
-            </button>
-            <button
-              type="button"
-              className={view === "table" ? "active" : ""}
-              onClick={() => setView("table")}
-            >
-              Table
-            </button>
-          </div>
+          {!isMobile && (
+            <div className="segmented">
+              <button
+                type="button"
+                className={view === "pitch" ? "active" : ""}
+                onClick={() => setView("pitch")}
+              >
+                Pitch
+              </button>
+              <button
+                type="button"
+                className={view === "table" ? "active" : ""}
+                onClick={() => setView("table")}
+              >
+                Table
+              </button>
+            </div>
+          )}
           <button type="button" className="btn ghost small" onClick={onClose}>
             Close
           </button>
@@ -366,7 +371,7 @@ export default function GameweekDetail({ detail, onClose }) {
 
       <RiskBox detail={detail} punts={punts} />
 
-      {view === "pitch" ? (
+      {effectiveView === "pitch" ? (
         <Pitch
           detail={detail}
           captainName={detail.captain_name}
